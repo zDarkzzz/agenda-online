@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8a2a5b">
+<meta name="description" content="Escolha o serviço, o dia e o horário livre e peça seu horário.">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<title>Agende seu horário</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f4f1ec,#1b1719);--card:light-dark(#fff,#262124);--ink:light-dark(#1f2328,#f1ecee);
+  --muted:light-dark(#6b7078,#a9a1a6);--line:light-dark(#e3ded6,#3a3337);--accent:light-dark(#8a2a5b,#e58bb8);
+  --accent-ink:light-dark(#fff,#1b1719);--soft:light-dark(#faf3f6,#2e262a)}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);max-width:560px;margin:0 auto;padding:0 0 40px;overflow-x:clip}
+button,input,textarea{font:inherit;color:inherit}
+header{background:var(--accent);color:var(--accent-ink);padding:22px 18px 20px}
+header h1{font-size:1.5rem;line-height:1.15;font-weight:750}
+header p{opacity:.9;margin-top:4px;font-size:.95rem}
+main{padding:6px 14px}
+.passo{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+.passo h2{font-size:1rem;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.passo h2 i{font-style:normal;background:var(--accent);color:var(--accent-ink);width:24px;height:24px;border-radius:50%;display:inline-grid;place-items:center;font-size:.8rem;flex:none}
+.servs{display:grid;gap:8px}
+.serv{display:flex;align-items:center;gap:10px;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;cursor:pointer;text-align:left;min-height:52px}
+.serv i{width:16px;height:16px;border-radius:50%;flex:none}
+.serv b{flex:1}.serv small{color:var(--muted);white-space:nowrap;text-align:right;line-height:1.25}
+.serv.sel{border-color:var(--accent);background:var(--soft)}
+.diasl{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.dia{flex:none;width:68px;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 4px;text-align:center;cursor:pointer;scroll-snap-align:start}
+.dia small{display:block;font-size:.72rem;color:var(--muted)}.dia b{display:block;font-size:1.15rem}
+.dia.sel{border-color:var(--accent);background:var(--soft)}.dia.sel b{color:var(--accent)}
+.dia:disabled{opacity:.35;cursor:not-allowed}
+.horas{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.hora{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 0;font-weight:650;cursor:pointer;font-variant-numeric:tabular-nums}
+.hora.sel{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+label{display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin:10px 0 5px}
+input,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;font-size:16px;background:var(--bg)}
+textarea{resize:none;height:64px}
+.vazio{color:var(--muted);font-size:.9rem}
+.resumo{background:var(--soft);border-radius:12px;padding:12px;margin-top:12px;font-size:.95rem}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:750;font-size:1.05rem;cursor:pointer;margin-top:12px;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+.erro{color:#b3261e;font-size:.9rem;margin-top:8px;min-height:1em}
+.ok{text-align:center;padding:26px 16px}.ok .sinal{width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:2rem;margin:0 auto 12px}
+.ok h2{font-size:1.3rem;margin-bottom:6px}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1 id="titulo">Agende seu horário</h1><p id="sub">Carregando os horários livres…</p></header>
+<main id="tela"></main>
+
+<script type="module">
+import nuvem, { configurado, msgErro } from "./nuvem.js";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const kd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const min = h => { const [a, b] = String(h || "0:0").split(":"); return +a * 60 + +b; };
+const hm = x => `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
+const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const SEM = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const SEML = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const uid = new URLSearchParams(location.search).get("s");
+let P = null, sv = null, dia = null, hora = null;
+
+const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
+const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
+
+function aviso(titulo, texto) {
+  $("sub").textContent = titulo;
+  const w = P && zap(P.whats, "Olá! Quero marcar um horário.");
+  $("tela").innerHTML = `<div class="passo" style="margin-top:16px"><p>${esc(texto)}</p>${w ? `<a class="btn" href="${w}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}</div>`;
+}
+
+// horários livres de um dia para o serviço escolhido
+function livres(key, dur) {
+  const agora = new Date(), hoje = kd(agora), oc = (P.ocupado && P.ocupado[key]) || [], out = [];
+  const limite = key === hoje ? agora.getHours() * 60 + agora.getMinutes() + 60 : -1;
+  for (let t = min(P.ini); t + dur <= min(P.fim); t += (+P.passo || 30)) {
+    if (t < limite) continue;
+    if (oc.some(([a, b]) => t < b && t + dur > a)) continue;
+    out.push(hm(t));
+  }
+  return out;
+}
+function proximosDias() {
+  const l = [], d = new Date(); d.setHours(12, 0, 0, 0);
+  for (let i = 0; i <= (+P.dias || 14); i++) { const x = new Date(d); x.setDate(d.getDate() + i); if (!(P.fechado || []).includes(x.getDay())) l.push(kd(x)); }
+  return l;
+}
+
+function desenhar() {
+  const dias = proximosDias(), dur = sv ? sv.dur : 30;
+  if (dia && sv && !livres(dia, dur).includes(hora)) hora = null;
+  $("tela").innerHTML = `
+  <section class="passo"><h2><i>1</i>Escolha o serviço</h2><div class="servs">${P.serv.map(s => `
+    <button class="serv${sv && sv.id === s.id ? " sel" : ""}" data-sv="${esc(s.id)}"><i style="background:${esc(s.cor)}"></i><b>${esc(s.nome)}</b><small>${brl(s.preco)}<br>${s.dur} min</small></button>`).join("")}</div></section>
+  ${sv ? `<section class="passo"><h2><i>2</i>Escolha o dia</h2><div class="diasl">${dias.map(k => { const d = new Date(k + "T12:00"), n = livres(k, dur).length;
+      return `<button class="dia${dia === k ? " sel" : ""}" data-dia="${k}"${n ? "" : " disabled"}><small>${SEM[d.getDay()]}</small><b>${k.slice(8, 10)}</b><small>${n ? n + " livres" : "lotado"}</small></button>`; }).join("")}</div></section>` : ""}
+  ${sv && dia ? `<section class="passo"><h2><i>3</i>Escolha o horário</h2>${livres(dia, dur).length
+      ? `<div class="horas">${livres(dia, dur).map(h => `<button class="hora${hora === h ? " sel" : ""}" data-h="${h}">${h}</button>`).join("")}</div>`
+      : `<p class="vazio">Nenhum horário livre neste dia.</p>`}</section>` : ""}
+  ${sv && dia && hora ? `<section class="passo"><h2><i>4</i>Seus dados</h2>
+    <label for="cNome">Seu nome</label><input id="cNome" autocomplete="name" maxlength="50" value="${esc(localStorage.getItem("ag-nome") || "")}">
+    <label for="cTel">Seu WhatsApp (com DDD)</label><input id="cTel" inputmode="tel" autocomplete="tel" maxlength="19" placeholder="18 99999-9999" value="${esc(localStorage.getItem("ag-tel") || "")}">
+    <label for="cObs">Observação (opcional)</label><textarea id="cObs" maxlength="150" placeholder="Ex.: cor do esmalte"></textarea>
+    <div class="resumo"><b>${esc(sv.nome)}</b> · ${brl(sv.preco)}<br>${nomeDia(dia)} às ${hora} (até ${hm(min(hora) + sv.dur)})</div>
+    <div class="erro" id="erro"></div>
+    <button class="btn" id="pedir">Pedir este horário</button></section>` : ""}`;
+  if (dia) { const el = document.querySelector(".dia.sel"); if (el) el.scrollIntoView({ block: "nearest", inline: "center" }); }
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b || !P) return;
+  if (b.dataset.sv) { sv = P.serv.find(s => s.id === b.dataset.sv); desenhar(); document.querySelector(".diasl")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.dataset.dia) { dia = b.dataset.dia; hora = null; desenhar(); document.querySelector(".horas")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.dataset.h) { hora = b.dataset.h; desenhar(); $("cNome")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.id === "pedir") {
+    const nome = $("cNome").value.trim(), tel = $("cTel").value.trim(), obs = $("cObs").value.trim();
+    if (nome.length < 2) return $("erro").textContent = "Escreva o seu nome.";
+    if (tel.replace(/\D/g, "").length < 10) return $("erro").textContent = "Escreva o seu WhatsApp com DDD.";
+    b.disabled = true; b.textContent = "Enviando…";
+    try {
+      await nuvem.criarPedido(uid, { nome, tel, sv: sv.id, svNome: sv.nome, d: dia, h: hora, dur: sv.dur, obs });
+      localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
+      const w = zap(P.whats, `Olá! Aqui é ${nome}. Acabei de pedir um horário pelo link: ${sv.nome}, ${nomeDia(dia)} às ${hora}.`);
+      $("sub").textContent = "Pedido enviado";
+      $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>Pedido enviado!</h2>
+        <p>${esc(sv.nome)}<br><b>${nomeDia(dia)} às ${hora}</b></p>
+        <p class="vazio" style="margin-top:10px">Seu horário fica garantido quando ${esc(P.nome || "o salão")} confirmar. A confirmação chega no seu WhatsApp.</p>
+        ${w ? `<a class="btn" href="${w}" target="_blank" rel="noopener">Avisar pelo WhatsApp</a>` : ""}
+        <button class="btn sec" id="outro">Marcar outro horário</button></div>`;
+    } catch (err) { b.disabled = false; b.textContent = "Pedir este horário"; $("erro").textContent = msgErro(err); }
+  } else if (b.id === "outro") { location.reload(); }
+});
+
+(async () => {
+  if (!configurado) return aviso("Agendamento indisponível", "O agendamento online deste salão ainda não está funcionando.");
+  if (!uid) return aviso("Link incompleto", "Esse link de agendamento está incompleto. Peça o link certo para o salão.");
+  try { P = await nuvem.lerPublico(uid); } catch (e) { return aviso("Sem conexão", msgErro(e)); }
+  if (!P) return aviso("Salão não encontrado", "Esse link de agendamento não está mais valendo. Peça o link certo para o salão.");
+  $("titulo").textContent = P.nome || "Agende seu horário";
+  document.title = (P.nome ? P.nome + " – " : "") + "Agende seu horário";
+  if (P.aceita === false || !P.serv || !P.serv.length) return aviso("Agendamento fechado", "No momento não estamos marcando horários pelo link.");
+  $("sub").textContent = "Escolha o serviço, o dia e o horário livre.";
+  desenhar();
+})();
+</script>
+</body>
+</html>
