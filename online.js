@@ -134,6 +134,8 @@ document.addEventListener("click", async e => {
   b.disabled = true;
   try {
     await nuvem.atualizarPedido(user.uid, p.id, { status: a === "aceitar" ? "aceito" : "recusado" });
+    // a reserva sai depois que o horário já foi publicado como ocupado (ao aceitar) ou na hora (ao recusar)
+    if (nuvem.apagarReserva) setTimeout(() => nuvem.apagarReserva(user.uid, p.d, p.h), a === "aceitar" ? 8000 : 0);
     if (a === "aceitar") A.aceitar(p);
     pedidos = pedidos.filter(z => z.id !== p.id);
     feitos.unshift({ ...p, tipo: a });

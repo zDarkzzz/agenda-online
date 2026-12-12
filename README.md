@@ -23,6 +23,7 @@ Depois disso, abra o app, vá em **Ajustes → Agenda online**, toque em **Criar
 
 - Os **horários ocupados** (só a hora de começo e de fim, sem nome de cliente), os serviços com preço e tempo, o nome do salão e o WhatsApp do salão.
 - Os **pedidos** das clientes (nome, WhatsApp, serviço, dia e horário). Só a dona da conta consegue ler.
+- As **reservas** dos horários já pedidos (só dia, hora e duração). Elas impedem que duas clientes peçam o mesmo horário e somem quando a dona aceita ou recusa o pedido.
 
 O resto da agenda (clientes, pagamentos, pacotes, despesas) continua guardado só no celular, como antes.
 

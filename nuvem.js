@@ -9,6 +9,7 @@ export const modoTeste = new URLSearchParams(location.search).has("teste") || cf
 // Mensagens de erro em português
 export function msgErro(e) {
   const c = (e && (e.code || e.message)) || "";
+  if (c === "ocupado") return "Esse horário acabou de ser ocupado. Escolha outro.";
   if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return "E-mail ou senha errados.";
   if (/email-already-in-use/.test(c)) return "Já existe uma conta com esse e-mail. Toque em Entrar.";
   if (/weak-password/.test(c)) return "A senha precisa ter pelo menos 6 letras ou números.";
@@ -41,7 +42,23 @@ async function criarFirebase() {
       q => cb(q.docs.map(d => ({ id: d.id, ...d.data() }))),
       err => cb(null, err)),
     atualizarPedido: (uid, id, campos) => F.updateDoc(F.doc(db, "saloes", uid, "pedidos", id), campos),
-    criarPedido: (uid, p) => F.addDoc(F.collection(db, "saloes", uid, "pedidos"), { ...p, status: "novo", criado: F.serverTimestamp() })
+    // horários já pedidos (ainda sem resposta): só dia, hora e duração, sem nome
+    lerReservas: async (uid, desde) => {
+      const q = await F.getDocs(F.query(F.collection(db, "saloes", uid, "reservas"), F.where("d", ">=", desde)));
+      return q.docs.map(d => d.data());
+    },
+    // o pedido e a reserva do horário são gravados juntos: se o horário já tiver reserva, nada é gravado
+    criarPedido: async (uid, p) => {
+      const rRef = F.doc(db, "saloes", uid, "reservas", `${p.d}_${p.h}`);
+      if ((await F.getDoc(rRef)).exists()) throw { code: "ocupado" };
+      const b = F.writeBatch(db), pRef = F.doc(F.collection(db, "saloes", uid, "pedidos"));
+      b.set(rRef, { d: p.d, h: p.h, dur: p.dur, criado: F.serverTimestamp() });
+      b.set(pRef, { ...p, status: "novo", criado: F.serverTimestamp() });
+      try { await b.commit(); }
+      catch (e) { if ((await F.getDoc(rRef).catch(() => null))?.exists()) throw { code: "ocupado" }; throw e; }
+      return { id: pRef.id };
+    },
+    apagarReserva: (uid, d, h) => F.deleteDoc(F.doc(db, "saloes", uid, "reservas", `${d}_${h}`)).catch(() => {})
   };
 }
 
@@ -78,7 +95,12 @@ function criarSimulacao() {
         const s = JSON.stringify(l); if (s !== ult) { ult = s; cb(l); } };
       ouvintes.push(f); f(); },
     atualizarPedido: (uid, id, campos) => { const d = db(); Object.assign(d.saloes[uid].pedidos[id], campos); gravar(d); avisar(); return Promise.resolve(); },
+    lerReservas: (uid, desde) => Promise.resolve(Object.values(((db().saloes[uid] || {}).reservas) || {}).filter(r => r.d >= desde)),
+    apagarReserva: (uid, dd, hh) => { const d = db(); if (d.saloes[uid] && d.saloes[uid].reservas) delete d.saloes[uid].reservas[`${dd}_${hh}`]; gravar(d); return Promise.resolve(); },
     criarPedido: (uid, p) => { const d = db(); if (!d.saloes[uid]) return erro("permission-denied");
+      d.saloes[uid].reservas = d.saloes[uid].reservas || {};
+      if (d.saloes[uid].reservas[`${p.d}_${p.h}`]) return erro("ocupado");
+      d.saloes[uid].reservas[`${p.d}_${p.h}`] = { d: p.d, h: p.h, dur: p.dur };
       const id = "p" + Math.random().toString(36).slice(2, 10);
       d.saloes[uid].pedidos = d.saloes[uid].pedidos || {};
       d.saloes[uid].pedidos[id] = { ...p, status: "novo", criado: { seconds: Math.floor(Date.now() / 1000) } };

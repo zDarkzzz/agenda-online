@@ -44,6 +44,7 @@ textarea{resize:none;height:64px}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:750;font-size:1.05rem;cursor:pointer;margin-top:12px;text-decoration:none}
 .btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .btn:disabled{opacity:.5}
+.alerta{background:light-dark(#fde4e4,#3d1f22);color:light-dark(#b3261e,#ff9a9a);border-radius:10px;padding:10px 12px;font-weight:650;margin-bottom:10px}
 .erro{color:#b3261e;font-size:.9rem;margin-top:8px;min-height:1em}
 .ok{text-align:center;padding:26px 16px}.ok .sinal{width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:2rem;margin:0 auto 12px}
 .ok h2{font-size:1.3rem;margin-bottom:6px}
@@ -66,7 +67,7 @@ const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency
 const SEM = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const SEML = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const uid = new URLSearchParams(location.search).get("s");
-let P = null, sv = null, dia = null, hora = null;
+let P = null, sv = null, dia = null, hora = null, reservas = [], avisoOcupado = "";
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
 const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
@@ -79,7 +80,8 @@ function aviso(titulo, texto) {
 
 // horários livres de um dia para o serviço escolhido
 function livres(key, dur) {
-  const agora = new Date(), hoje = kd(agora), oc = (P.ocupado && P.ocupado[key]) || [], out = [];
+  const agora = new Date(), hoje = kd(agora), out = [];
+  const oc = ((P.ocupado && P.ocupado[key]) || []).concat(reservas.filter(r => r.d === key).map(r => [min(r.h), min(r.h) + (+r.dur || 30)]));
   const limite = key === hoje ? agora.getHours() * 60 + agora.getMinutes() + 60 : -1;
   for (let t = min(P.ini); t + dur <= min(P.fim); t += (+P.passo || 30)) {
     if (t < limite) continue;
@@ -102,7 +104,7 @@ function desenhar() {
     <button class="serv${sv && sv.id === s.id ? " sel" : ""}" data-sv="${esc(s.id)}"><i style="background:${esc(s.cor)}"></i><b>${esc(s.nome)}</b><small>${brl(s.preco)}<br>${s.dur} min</small></button>`).join("")}</div></section>
   ${sv ? `<section class="passo"><h2><i>2</i>Escolha o dia</h2><div class="diasl">${dias.map(k => { const d = new Date(k + "T12:00"), n = livres(k, dur).length;
       return `<button class="dia${dia === k ? " sel" : ""}" data-dia="${k}"${n ? "" : " disabled"}><small>${SEM[d.getDay()]}</small><b>${k.slice(8, 10)}</b><small>${n ? n + " livres" : "lotado"}</small></button>`; }).join("")}</div></section>` : ""}
-  ${sv && dia ? `<section class="passo"><h2><i>3</i>Escolha o horário</h2>${livres(dia, dur).length
+  ${sv && dia ? `<section class="passo"><h2><i>3</i>Escolha o horário</h2>${avisoOcupado ? `<p class="alerta" role="alert">${esc(avisoOcupado)}</p>` : ""}${livres(dia, dur).length
       ? `<div class="horas">${livres(dia, dur).map(h => `<button class="hora${hora === h ? " sel" : ""}" data-h="${h}">${h}</button>`).join("")}</div>`
       : `<p class="vazio">Nenhum horário livre neste dia.</p>`}</section>` : ""}
   ${sv && dia && hora ? `<section class="passo"><h2><i>4</i>Seus dados</h2>
@@ -118,13 +120,22 @@ function desenhar() {
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !P) return;
   if (b.dataset.sv) { sv = P.serv.find(s => s.id === b.dataset.sv); desenhar(); document.querySelector(".diasl")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-  else if (b.dataset.dia) { dia = b.dataset.dia; hora = null; desenhar(); document.querySelector(".horas")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-  else if (b.dataset.h) { hora = b.dataset.h; desenhar(); $("cNome")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.dataset.dia) { dia = b.dataset.dia; hora = null; avisoOcupado = ""; desenhar(); document.querySelector(".horas")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.dataset.h) { hora = b.dataset.h; avisoOcupado = ""; desenhar(); $("cNome")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
   else if (b.id === "pedir") {
     const nome = $("cNome").value.trim(), tel = $("cTel").value.trim(), obs = $("cObs").value.trim();
     if (nome.length < 2) return $("erro").textContent = "Escreva o seu nome.";
     if (tel.replace(/\D/g, "").length < 10) return $("erro").textContent = "Escreva o seu WhatsApp com DDD.";
-    b.disabled = true; b.textContent = "Enviando…";
+    b.disabled = true; b.textContent = "Conferindo o horário…";
+    const ocupado = () => {
+      const h0 = hora, d0 = dia;
+      avisoOcupado = `Que pena! O horário das ${h0} de ${nomeDia(d0)} acabou de ser ocupado. Escolha outro horário abaixo.`;
+      hora = null; desenhar();
+      document.querySelector(".alerta")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    try { await atualizar(); } catch (e) {}
+    if (!livres(dia, sv.dur).includes(hora)) return ocupado();
+    b.textContent = "Enviando…";
     try {
       await nuvem.criarPedido(uid, { nome, tel, sv: sv.id, svNome: sv.nome, d: dia, h: hora, dur: sv.dur, obs });
       localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
@@ -135,20 +146,35 @@ document.addEventListener("click", async e => {
         <p class="vazio" style="margin-top:10px">Seu horário fica garantido quando ${esc(P.nome || "o salão")} confirmar. A confirmação chega no seu WhatsApp.</p>
         ${w ? `<a class="btn" href="${w}" target="_blank" rel="noopener">Avisar pelo WhatsApp</a>` : ""}
         <button class="btn sec" id="outro">Marcar outro horário</button></div>`;
-    } catch (err) { b.disabled = false; b.textContent = "Pedir este horário"; $("erro").textContent = msgErro(err); }
+    } catch (err) {
+      if (err && err.code === "ocupado") { try { await atualizar(); } catch (e) {} return ocupado(); }
+      b.disabled = false; b.textContent = "Pedir este horário"; $("erro").textContent = msgErro(err);
+    }
   } else if (b.id === "outro") { location.reload(); }
 });
 
+// busca de novo os horários ocupados e os já pedidos
+async function atualizar() {
+  const [p, r] = await Promise.all([nuvem.lerPublico(uid), nuvem.lerReservas ? nuvem.lerReservas(uid, kd(new Date())).catch(() => []) : []]);
+  if (p) P = p; reservas = r || [];
+}
 (async () => {
   if (!configurado) return aviso("Agendamento indisponível", "O agendamento online deste salão ainda não está funcionando.");
   if (!uid) return aviso("Link incompleto", "Esse link de agendamento está incompleto. Peça o link certo para o salão.");
-  try { P = await nuvem.lerPublico(uid); } catch (e) { return aviso("Sem conexão", msgErro(e)); }
+  try { await atualizar(); } catch (e) { return aviso("Sem conexão", msgErro(e)); }
   if (!P) return aviso("Salão não encontrado", "Esse link de agendamento não está mais valendo. Peça o link certo para o salão.");
   $("titulo").textContent = P.nome || "Agende seu horário";
   document.title = (P.nome ? P.nome + " – " : "") + "Agende seu horário";
   if (P.aceita === false || !P.serv || !P.serv.length) return aviso("Agendamento fechado", "No momento não estamos marcando horários pelo link.");
   $("sub").textContent = "Escolha o serviço, o dia e o horário livre.";
   desenhar();
+  // a cada minuto, confere de novo o que já foi ocupado (sem mexer no que a cliente está digitando)
+  setInterval(async () => {
+    if (!sv || !$("tela") || document.querySelector(".ok") || document.activeElement?.matches("input,textarea")) return;
+    try { await atualizar(); } catch (e) { return; }
+    if (hora && !livres(dia, sv.dur).includes(hora)) { avisoOcupado = `O horário das ${hora} acabou de ser ocupado. Escolha outro horário.`; hora = null; }
+    desenhar();
+  }, 60000);
 })();
 </script>
 </body>
