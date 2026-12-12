@@ -53,6 +53,7 @@ function desenharAjustes() {
   el.innerHTML = h + `<p class="vazio">Conectada como <b>${esc(user.email)}</b>.</p>
     <label class="chk"><input type="checkbox" id="nvOnline"${c.online !== false ? " checked" : ""}> Receber agendamentos pelo link</label>
     <label for="nvWhats">Seu WhatsApp (as clientes falam com você por ele)</label><input id="nvWhats" inputmode="tel" value="${esc(c.whats || "")}" placeholder="18 99999-9999">
+    <label for="nvEnd">Endereço do salão (vai junto na mensagem quando você aceitar um pedido)</label><textarea id="nvEnd" placeholder="Rua, número, bairro, cidade e um ponto de referência">${esc(c.endereco || "")}</textarea>
     <label>Dias em que você atende</label>
     <div class="dias">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" class="nvDia" value="${d}"${fech.includes(d) ? "" : " checked"}> ${SEMANA[d]}</label>`).join("")}</div>
     <label for="nvAdiante">As clientes podem marcar até</label>
@@ -84,7 +85,7 @@ document.addEventListener("click", async e => {
     try { await nuvem.recuperarSenha(em); msg("Mandamos um e-mail para você criar uma senha nova."); } catch (err) { msg(msgErro(err)); }
   } else if (a === "salvar") {
     const fechado = [0, 1, 2, 3, 4, 5, 6].filter(d => !document.querySelector(`.nvDia[value="${d}"]`).checked);
-    A.setCfg({ whats: $("nvWhats").value.trim(), fechado, diasOnline: +$("nvAdiante").value, online: $("nvOnline").checked });
+    A.setCfg({ whats: $("nvWhats").value.trim(), endereco: $("nvEnd").value.trim(), fechado, diasOnline: +$("nvAdiante").value, online: $("nvOnline").checked });
     clearTimeout(timer); await publicar(); b.textContent = "Salvo ✓"; setTimeout(() => { b.textContent = "Salvar e publicar"; }, 2000);
   } else if (a === "copiar") {
     const i = $("nvLink"); i.select();
@@ -96,6 +97,10 @@ document.addEventListener("click", async e => {
 });
 
 // ---------- pedidos das clientes ----------
+function enderecoMsg() {
+  const e = String(A.cfg().endereco || "").trim();
+  return e ? `\n\n📍 Endereço: ${e}\nNo mapa: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e)}\n` : "";
+}
 function desenharPedidos() {
   const el = $("pedidosOnline"), n = pedidos.length, bd = $("agBadge");
   if (bd) { bd.hidden = !n; bd.textContent = n; }
@@ -116,7 +121,7 @@ function desenharPedidos() {
     }).join("")
     + feitos.map((f, i) => {
       const txt = f.tipo === "aceitar"
-        ? `Olá, ${f.nome}! Aqui é do ${salao()}. Seu horário de ${f.svNome} está confirmado para ${A.dia(f.d)} às ${f.h}. Até lá!`
+        ? `Olá, ${f.nome}! Aqui é do ${salao()}. Seu horário de ${f.svNome} está confirmado para ${A.dia(f.d)} às ${f.h}. Até lá!${enderecoMsg()}`
         : `Olá, ${f.nome}! Aqui é do ${salao()}. Infelizmente não consigo te atender ${A.dia(f.d)} às ${f.h}. Pode escolher outro horário por aqui? ${linkCliente()}`;
       const w = zap(f.tel, txt);
       return `<div class="ped feito"><b>${f.tipo === "aceitar" ? "Aceito" : "Recusado"}: ${esc(f.nome)}</b><span>${esc(A.dia(f.d))} às ${esc(f.h)} · ${esc(f.svNome || "")}</span>
