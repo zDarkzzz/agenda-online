@@ -81,7 +81,7 @@ function aviso(titulo, texto) {
 // horários livres de um dia para o serviço escolhido
 function livres(key, dur) {
   const agora = new Date(), hoje = kd(agora), out = [];
-  const oc = ((P.ocupado && P.ocupado[key]) || []).concat(reservas.filter(r => r.d === key).map(r => [min(r.h), min(r.h) + (+r.dur || 30)]));
+  const oc = ((P.ocupado && P.ocupado[key]) || []).map(x => Array.isArray(x) ? x : [x.i, x.f]).concat(reservas.filter(r => r.d === key).map(r => [min(r.h), min(r.h) + (+r.dur || 30)]));
   const limite = key === hoje ? agora.getHours() * 60 + agora.getMinutes() + 60 : -1;
   for (let t = min(P.ini); t + dur <= min(P.fim); t += (+P.passo || 30)) {
     if (t < limite) continue;

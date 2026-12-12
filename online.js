@@ -20,7 +20,7 @@ async function publicar() {
   const st = $("nvSt"); if (st) st.textContent = "Publicando…";
   try { await nuvem.publicar(user.uid, A.dadosPublicos()); ultPub = new Date(); erroPub = ""; }
   catch (e) { erroPub = msgErro(e); }
-  mostrarStatus();
+  mostrarStatus(); desenharPedidos();
 }
 window.aoSalvarAgenda = () => { if (!user) return; clearTimeout(timer); timer = setTimeout(publicar, 1500); };
 function mostrarStatus() {
@@ -101,9 +101,10 @@ function desenharPedidos() {
   if (bd) { bd.hidden = !n; bd.textContent = n; }
   document.title = (n ? `(${n}) ` : "") + document.title.replace(/^\(\d+\) /, "");
   if (!el) return;
-  if (!n && !feitos.length) { el.innerHTML = ""; return; }
+  const alerta = user && erroPub ? `<p class="alertaNv" role="alert">Agenda online: não consegui atualizar os horários livres para as clientes (${esc(erroPub)}). Confira a internet; o app tenta de novo a cada mudança.</p>` : "";
+  if (!n && !feitos.length) { el.innerHTML = alerta; return; }
   const lista = pedidos.slice().sort((p, q) => (p.d + p.h).localeCompare(q.d + q.h));
-  el.innerHTML = `<section class="pedidos"><h2>${n ? `Pedidos de agendamento (${n})` : "Pedidos de agendamento"}</h2>`
+  el.innerHTML = alerta + `<section class="pedidos"><h2>${n ? `Pedidos de agendamento (${n})` : "Pedidos de agendamento"}</h2>`
     + lista.map(p => {
       const livre = A.livre(p.d, p.h, p.dur);
       return `<div class="ped"><b>${esc(p.nome)}</b><span>${esc(A.dia(p.d))} às ${esc(p.h)} · ${esc(p.svNome || "")} (${+p.dur || 30} min)</span>

@@ -152,6 +152,7 @@ details.txt{margin-top:12px}details.txt summary{cursor:pointer;font-size:.85rem;
 .mcampos{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:6px}
 .mcampos select{grid-column:1/-1}
 .mrow .aviso{font-size:.78rem;margin-top:4px}
+.alertaNv{background:light-dark(#fde4e4,#3d1f22);color:light-dark(#b3261e,#ff9a9a);border-radius:12px;padding:10px 12px;font-weight:650;font-size:.88rem;margin:12px 0}
 .pedidos{background:var(--card);border:2px solid var(--accent);border-radius:14px;padding:12px;margin:14px 0}
 .pedidos h2{font-size:1rem;margin-bottom:8px;color:var(--accent)}
 .ped{border-top:1px solid var(--line);padding:10px 0}.ped:first-of-type{border-top:0;padding-top:2px}
@@ -1133,7 +1134,7 @@ migra3();
 // ponte com a agenda online (online.js)
 window.agendaAPI={
   dadosPublicos(){const dias=+S.cfg.diasOnline||14,hk=hojeK(),oc={};
-    for(let i=0;i<=dias;i++){const d=addD(hk,i),l=(S.ag[d]||[]).filter(x=>x.st!=="f").map(x=>[min(x.h),min(x.h)+durAg(x)]).sort((a,b)=>a[0]-b[0]);if(l.length)oc[d]=l}
+    for(let i=0;i<=dias;i++){const d=addD(hk,i),l=(S.ag[d]||[]).filter(x=>x.st!=="f").map(x=>({i:min(x.h),f:min(x.h)+durAg(x)})).sort((a,b)=>a.i-b.i);if(l.length)oc[d]=l}
     return {nome:nomeSalao(),whats:String(S.cfg.whats||"").replace(/\D/g,""),aceita:S.cfg.online!==false,dias,fechado:S.cfg.fechado||[0],
       ini:S.cfg.ini,fim:S.cfg.fim,passo:+S.cfg.passo||30,
       serv:S.serv.filter(s=>s.online!==false).map(s=>({id:s.id,nome:s.nome,preco:+s.preco||0,dur:+s.dur||30,cor:hx(s.cor)})),

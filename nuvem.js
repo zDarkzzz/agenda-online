@@ -16,6 +16,7 @@ export function msgErro(e) {
   if (/invalid-email/.test(c)) return "Esse e-mail não parece certo.";
   if (/network|unavailable|offline/.test(c)) return "Sem internet agora. Tente de novo daqui a pouco.";
   if (/too-many-requests/.test(c)) return "Muitas tentativas. Espere alguns minutos e tente de novo.";
+  if (/invalid-argument/.test(c)) return "Os dados não puderam ser gravados na nuvem.";
   if (/permission-denied|insufficient/.test(c)) return "Sem permissão. Confira as regras de segurança do Firebase.";
   return "Não deu certo. Tente de novo.";
 }
@@ -88,7 +89,9 @@ function criarSimulacao() {
       usuarioCb && usuarioCb(atual()); return Promise.resolve(); },
     recuperarSenha: () => Promise.resolve(),
     sair: () => { const d = db(); delete d.sessao; gravar(d); usuarioCb && usuarioCb(null); return Promise.resolve(); },
-    publicar: (uid, dados) => { const d = db(); d.saloes[uid] = d.saloes[uid] || { pedidos: {} }; d.saloes[uid].publico = JSON.parse(JSON.stringify(dados)); gravar(d); return Promise.resolve(); },
+    publicar: (uid, dados) => { const temListaDentro = v => Array.isArray(v) ? v.some(x => Array.isArray(x) || temListaDentro(x)) : (v && typeof v === "object" ? Object.values(v).some(temListaDentro) : false);
+      if (temListaDentro(dados)) return erro("invalid-argument");
+      const d = db(); d.saloes[uid] = d.saloes[uid] || { pedidos: {} }; d.saloes[uid].publico = JSON.parse(JSON.stringify(dados)); gravar(d); return Promise.resolve(); },
     lerPublico: uid => Promise.resolve((db().saloes[uid] || {}).publico || null),
     ouvirPedidos: (uid, cb) => { let ult = "";
       const f = () => { const l = Object.entries(((db().saloes[uid] || {}).pedidos) || {}).filter(([, p]) => p.status === "novo").map(([id, p]) => ({ id, ...p }));
