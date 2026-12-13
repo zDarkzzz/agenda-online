@@ -5,11 +5,17 @@ const A = window.agendaAPI;
 const $ = id => document.getElementById(id);
 const esc = A.esc;
 const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+let esperas = [], cancFeitos = new Set(), pedidosProntos = false, cancPend = [];
 let pendente = false, copiaNuvem = null, copiaErro = "", copiaPronta = false, timerCp = null;
 let user = null, pedidos = [], feitos = [], ultPub = null, erroPub = "", timer = null, aviso = "";
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
 const salao = () => A.nomeSalao() || "salão";
+window.linkAgendamento = () => (user ? linkCliente() : "");
+const prazoH = () => { const v = A.cfg().prazo; return v === undefined ? 12 : +v; };
+// link pessoal da cliente para cancelar ou remarcar (leva o código secreto do pedido)
+const linkPessoal = f => f && f.cod ? `${linkCliente()}&c=${f.id}~${f.cod}~${f.d.replace(/-/g, "")}~${f.h.replace(":", "")}` : "";
+const txtCancelar = f => { const l = linkPessoal(f), h = prazoH(); return l && h >= 0 ? `\n\nPrecisa cancelar ou remarcar? Use este link até ${h} horas antes: ${l}` : ""; };
 function linkCliente() {
   const base = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "");
   return `${base}agendar.html?s=${user.uid}${modoTeste ? "&teste" : ""}`;
@@ -105,6 +111,8 @@ function desenharAjustes() {
     <div class="dias">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" class="nvDia" value="${d}"${fech.includes(d) ? "" : " checked"}> ${SEMANA[d]}</label>`).join("")}</div>
     <label for="nvAdiante">As clientes podem marcar até</label>
     <select id="nvAdiante">${[7, 14, 21, 30].map(n => `<option value="${n}"${(+c.diasOnline || 14) === n ? " selected" : ""}>${n} dias à frente</option>`).join("")}</select>
+    <label for="nvPrazo">A cliente pode cancelar ou remarcar pelo link até</label>
+    <select id="nvPrazo">${[[-1, "Não pode (só pelo WhatsApp)"], [2, "2 horas antes"], [6, "6 horas antes"], [12, "12 horas antes"], [24, "24 horas antes"], [48, "48 horas antes"]].map(([v, t]) => `<option value="${v}"${prazoH() === v ? " selected" : ""}>${t}</option>`).join("")}</select>
     <p class="vazio" style="margin-top:6px">Os horários livres seguem o horário de atendimento logo abaixo, em Ajustes, e o tempo de cada serviço.</p>
     <div class="acoes"><button class="btn pri" data-nv="salvar">Salvar e publicar</button></div>
     <p class="vazio" id="nvSt" style="margin-top:6px"></p>
@@ -153,7 +161,7 @@ document.addEventListener("click", async e => {
     try { await nuvem.recuperarSenha(em); msg("Mandamos um e-mail para você criar uma senha nova."); } catch (err) { msg(msgErro(err)); }
   } else if (a === "salvar") {
     const fechado = [0, 1, 2, 3, 4, 5, 6].filter(d => !document.querySelector(`.nvDia[value="${d}"]`).checked);
-    A.setCfg({ whats: $("nvWhats").value.trim(), endereco: $("nvEnd").value.trim(), mapa: $("nvMapa").value.trim(), fechado, diasOnline: +$("nvAdiante").value, online: $("nvOnline").checked });
+    A.setCfg({ whats: $("nvWhats").value.trim(), endereco: $("nvEnd").value.trim(), mapa: $("nvMapa").value.trim(), fechado, diasOnline: +$("nvAdiante").value, prazo: +$("nvPrazo").value, online: $("nvOnline").checked });
     clearTimeout(timer); await publicar(); b.textContent = "Salvo ✓"; setTimeout(() => { b.textContent = "Salvar e publicar"; }, 2000);
   } else if (a === "copiar") {
     const i = $("nvLink"); i.select();
@@ -200,33 +208,107 @@ function enderecoMsg() {
   return (e ? `\n\n📍 Endereço: ${e}` : "") + `\n\nLocalização: ${m}`;
 }
 
+const CHK = "agenda-online-chamadas";
+const chamadas = () => { try { return JSON.parse(localStorage.getItem(CHK)) || {}; } catch (e) { return {}; } };
+const hojeStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function msgEspera(e, h) {
+  return `Oi, ${String(e.nome).split(" ")[0]}! Aqui é do ${salao()}. Abriu ${h ? "um horário" : "vaga"} ${A.dia(e.d)}${h ? " às " + h : ""} e você está na nossa lista de espera. Quer? ${user ? "Marque aqui: " + linkCliente() : "Me responda por aqui."}`;
+}
+// uma linha da lista de espera, com chamar no WhatsApp e tirar da lista
+function linhaEspera(e, h) {
+  const w = zap(e.tel, msgEspera(e, h)), ch = chamadas()[e.id];
+  return `<div class="lin"><div><b>${esc(e.nome)}</b><span>${esc(A.dia(e.d))} · ${esc(e.svNome || "")}${e.obs ? " · " + esc(e.obs) : ""}${ch ? " · chamada ✓" : ""}</span></div>
+    ${w ? `<a class="btn${ch ? "" : " pri"}" href="${w}" target="_blank" rel="noopener" data-es="chamou" data-id="${esc(e.id)}">${ch ? "Chamar de novo" : "Chamar no WhatsApp"}</a>` : ""}
+    <button class="btn" data-es="tirar" data-id="${esc(e.id)}">Tirar da lista</button></div>`;
+}
+window.esperaDia = key => {
+  const l = esperas.filter(e => e.d === key);
+  return l.length ? `<h3 class="sec">Lista de espera deste dia (${l.length})</h3><div class="extra" style="padding:4px 10px">${l.map(e => linhaEspera(e)).join("")}</div>` : "";
+};
 function desenharPedidos() {
   const el = $("pedidosOnline"), n = pedidos.length, bd = $("agBadge");
   if (bd) { bd.hidden = !n; bd.textContent = n; }
   document.title = (n ? `(${n}) ` : "") + document.title.replace(/^\(\d+\) /, "");
   if (!el) return;
   const alerta = user && erroPub ? `<p class="alertaNv" role="alert">Agenda online: não consegui atualizar os horários livres para as clientes (${esc(erroPub)}). Confira a internet; o app tenta de novo a cada mudança.</p>` : "";
-  if (!n && !feitos.length) { el.innerHTML = alerta; return; }
+  const esp = esperas.slice().sort((p, q) => p.d.localeCompare(q.d));
+  const espHtml = esp.length ? `<details class="extra" style="margin-top:12px"><summary>⏳ Lista de espera (${esp.length})</summary>${esp.map(e => linhaEspera(e)).join("")}</details>` : "";
+  if (!n && !feitos.length) { el.innerHTML = alerta + espHtml; return; }
   const lista = pedidos.slice().sort((p, q) => (p.d + p.h).localeCompare(q.d + q.h));
   el.innerHTML = alerta + `<section class="pedidos"><h2>${n ? `Pedidos de agendamento (${n})` : "Pedidos de agendamento"}</h2>`
     + lista.map(p => {
-      const livre = A.livre(p.d, p.h, p.dur);
-      return `<div class="ped"><b>${esc(p.nome)}</b><span>${esc(A.dia(p.d))} às ${esc(p.h)} · ${esc(p.svNome || "")} (${+p.dur || 30} min)</span>
+      const livre = A.livre(p.d, p.h, p.dur), nf = A.faltas(p.nome, p.tel);
+      return `<div class="ped"><b>${esc(p.nome)}</b>${p.troca ? `<span class="avisoP" style="color:var(--accent)">Quer remarcar o horário de ${esc(A.dia(p.trocaD || ""))} às ${esc(p.trocaH || "")} para:</span>` : ""}
+        <span>${esc(A.dia(p.d))} às ${esc(p.h)} · ${esc(p.svNome || "")} (${+p.dur || 30} min)</span>
         ${p.tel ? `<span>WhatsApp: ${esc(p.tel)}</span>` : ""}${p.obs ? `<span>Obs.: ${esc(p.obs)}</span>` : ""}
+        ${nf ? `<span class="avisoP">Atenção: essa cliente faltou ${nf} ${nf === 1 ? "vez" : "vezes"}.</span>` : ""}
         ${livre ? "" : `<span class="avisoP">Atenção: esse horário já está ocupado na sua agenda.</span>`}
         <div class="bt"><button class="btn pri" data-pd="aceitar" data-id="${esc(p.id)}">Aceitar</button>
         <button class="btn" data-pd="recusar" data-id="${esc(p.id)}">Recusar</button>
         <button class="btn" data-pd="ver" data-id="${esc(p.id)}">Ver o dia</button></div></div>`;
     }).join("")
     + feitos.map((f, i) => {
-      const txt = f.tipo === "aceitar"
-        ? `Olá, ${f.nome}! Aqui é do ${salao()}. Seu horário de ${f.svNome} está confirmado para ${A.dia(f.d)} às ${f.h}. Até lá!${enderecoMsg()}`
-        : `Olá, ${f.nome}! Aqui é do ${salao()}. Infelizmente não consigo te atender ${A.dia(f.d)} às ${f.h}. Pode escolher outro horário por aqui? ${linkCliente()}`;
+      let tit, txt, extra = "";
+      if (f.tipo === "cancelou") {
+        const l = esperas.filter(e => e.d === f.d);
+        tit = `Cancelado pela cliente: ${esc(f.nome)}`;
+        txt = `Olá, ${f.nome}! Aqui é do ${salao()}. Recebi o cancelamento do seu horário de ${A.dia(f.d)} às ${f.h}. Quando quiser, é só marcar de novo: ${linkCliente()}`;
+        extra = l.length ? `<span style="margin-top:6px"><b style="display:inline">${l.length} na lista de espera deste dia.</b> Chame alguém para o horário que abriu:</span>${l.map(e => linhaEspera(e, f.h)).join("")}` : "";
+      } else if (f.tipo === "aceitar") {
+        tit = `${f.troca ? "Remarcado" : "Aceito"}: ${esc(f.nome)}`;
+        txt = f.troca
+          ? `Olá, ${f.nome}! Aqui é do ${salao()}. Seu horário foi remarcado de ${A.dia(f.trocaD)} às ${f.trocaH} para ${A.dia(f.d)} às ${f.h}. Até lá!${enderecoMsg()}${txtCancelar(f)}`
+          : `Olá, ${f.nome}! Aqui é do ${salao()}. Seu horário de ${f.svNome} está confirmado para ${A.dia(f.d)} às ${f.h}. Até lá!${enderecoMsg()}${txtCancelar(f)}`;
+      } else {
+        tit = `Recusado: ${esc(f.nome)}`;
+        txt = f.troca
+          ? `Olá, ${f.nome}! Aqui é do ${salao()}. Infelizmente não consigo te atender ${A.dia(f.d)} às ${f.h}. Seu horário de ${A.dia(f.trocaD)} às ${f.trocaH} continua marcado.`
+          : `Olá, ${f.nome}! Aqui é do ${salao()}. Infelizmente não consigo te atender ${A.dia(f.d)} às ${f.h}. Pode escolher outro horário por aqui? ${linkCliente()}`;
+      }
       const w = zap(f.tel, txt);
-      return `<div class="ped feito"><b>${f.tipo === "aceitar" ? "Aceito" : "Recusado"}: ${esc(f.nome)}</b><span>${esc(A.dia(f.d))} às ${esc(f.h)} · ${esc(f.svNome || "")}</span>
-        <div class="bt">${w ? `<a class="btn pri" href="${w}" target="_blank" rel="noopener">Avisar a cliente no WhatsApp</a>` : `<span>Sem WhatsApp no pedido.</span>`}
-        <button class="btn" data-pd="ok" data-i="${i}">Fechar</button></div></div>`;
-    }).join("") + `</section>`;
+      return `<div class="ped feito"><b>${tit}</b><span>${esc(A.dia(f.d))} às ${esc(f.h)} · ${esc(f.svNome || "")}</span>
+        <div class="bt">${w ? `<a class="btn${f.tipo === "cancelou" ? "" : " pri"}" href="${w}" target="_blank" rel="noopener">Avisar a cliente no WhatsApp</a>` : `<span>Sem WhatsApp no pedido.</span>`}
+        <button class="btn" data-pd="ok" data-i="${i}">Fechar</button></div>${extra ? `<div class="extra" style="margin-top:8px;padding:6px 10px">${extra}</div>` : ""}</div>`;
+    }).join("") + `</section>` + espHtml;
+}
+
+// lista de espera: chamar e tirar
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-es]"); if (!b || !user) return;
+  if (b.dataset.es === "chamou") {
+    const c = chamadas(); c[b.dataset.id] = hojeStr();
+    try { localStorage.setItem(CHK, JSON.stringify(c)); } catch (err) {}
+    setTimeout(desenharPedidos, 400);
+  } else if (b.dataset.es === "tirar") {
+    if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para tirar"; return; }
+    b.closest(".lin")?.remove();
+    await nuvem.apagarEspera(user.uid, b.dataset.id);
+  }
+});
+
+// cancelamentos feitos pela cliente no link
+async function processarCanc(lista) {
+  if (lista) cancPend = lista;
+  if (!user || !pedidosProntos) return;
+  for (const c of cancPend) {
+    if (cancFeitos.has(c.id)) continue;
+    cancFeitos.add(c.id);
+    let f = null;
+    const r = A.cancelarPedido(c.p, c.cod);
+    if (r) f = { id: c.p, nome: r.cli, tel: r.tel, d: r.d, h: r.h, svNome: r.svNome };
+    else {
+      const pd = pedidos.find(z => z.id === c.p && z.cod && z.cod === c.cod);
+      if (pd) {
+        try { await nuvem.atualizarPedido(user.uid, pd.id, { status: "cancelado" }); } catch (e) {}
+        nuvem.apagarReserva && nuvem.apagarReserva(user.uid, pd.d, pd.h);
+        pedidos = pedidos.filter(z => z.id !== pd.id);
+        f = { id: pd.id, nome: pd.nome, tel: pd.tel, d: pd.d, h: pd.h, svNome: pd.svNome };
+      }
+    }
+    if (f) { try { await nuvem.atualizarPedido(user.uid, c.p, { status: "cancelado" }); } catch (e) {} feitos.unshift({ ...f, tipo: "cancelou" }); }
+    await nuvem.apagarCanc(user.uid, c.id);
+  }
+  desenharPedidos();
 }
 
 document.addEventListener("click", async e => {
@@ -241,7 +323,10 @@ document.addEventListener("click", async e => {
     await nuvem.atualizarPedido(user.uid, p.id, { status: a === "aceitar" ? "aceito" : "recusado" });
     // a reserva sai depois que o horário já foi publicado como ocupado (ao aceitar) ou na hora (ao recusar)
     if (nuvem.apagarReserva) setTimeout(() => nuvem.apagarReserva(user.uid, p.d, p.h), a === "aceitar" ? 8000 : 0);
-    if (a === "aceitar") A.aceitar(p);
+    if (a === "aceitar") {
+      if (p.troca) { const r = A.cancelarPedido(p.troca, p.trocaCod); if (r) { try { await nuvem.atualizarPedido(user.uid, p.troca, { status: "remarcado" }); } catch (e) {} } }
+      A.aceitar(p);
+    }
     pedidos = pedidos.filter(z => z.id !== p.id);
     feitos.unshift({ ...p, tipo: a });
     desenharPedidos();
@@ -249,14 +334,20 @@ document.addEventListener("click", async e => {
 });
 
 // ---------- início ----------
-let pararPedidos = null;
+let pararPedidos = null, pararCanc = null, pararEspera = null;
 if (configurado) {
   nuvem.aoMudarUsuario(u => {
-    user = u; pedidos = []; feitos = [];
-    if (typeof pararPedidos === "function") pararPedidos();
-    pararPedidos = null;
+    user = u; pedidos = []; feitos = []; esperas = []; pedidosProntos = false; cancPend = [];
+    [pararPedidos, pararCanc, pararEspera].forEach(f => { if (typeof f === "function") f(); });
+    pararPedidos = pararCanc = pararEspera = null;
     if (u) {
-      pararPedidos = nuvem.ouvirPedidos(u.uid, (l, err) => { if (l) { pedidos = l; desenharPedidos(); } });
+      pararPedidos = nuvem.ouvirPedidos(u.uid, (l, err) => { if (l) { pedidos = l; pedidosProntos = true; desenharPedidos(); processarCanc(); } });
+      if (nuvem.ouvirCanc) pararCanc = nuvem.ouvirCanc(u.uid, l => { if (l) processarCanc(l); });
+      if (nuvem.ouvirEspera) pararEspera = nuvem.ouvirEspera(u.uid, l => {
+        if (!l) return; const hj = hojeStr();
+        l.filter(e => !e.d || e.d < hj).forEach(e => nuvem.apagarEspera(u.uid, e.id));   // dias que já passaram saem sozinhos
+        esperas = l.filter(e => e.d && e.d >= hj); desenharPedidos();
+      });
       publicar(); iniciarCopia();
     }
     desenharPedidos(); desenharAjustes();

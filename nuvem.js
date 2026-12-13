@@ -75,6 +75,17 @@ async function criarFirebase() {
       const ps = await Promise.all(Array.from({ length: partes }, (_, i) => F.getDoc(F.doc(db, "saloes", uid, "privado", "copia_" + i))));
       return { texto: ps.map(x => (x.exists() ? x.data().s : "")).join(""), t };
     },
+    // cancelamentos pedidos pela cliente (com o código do pedido) e lista de espera
+    // a cliente consulta só o próprio pedido, pelo número (que só ela e a dona conhecem)
+    statusPedido: async (uid, id) => { const d = await F.getDoc(F.doc(db, "saloes", uid, "pedidos", id)); return d.exists() ? d.data().status : null; },
+    criarCanc: (uid, c) => F.addDoc(F.collection(db, "saloes", uid, "cancelamentos"), { ...c, criado: F.serverTimestamp() }),
+    ouvirCanc: (uid, cb) => F.onSnapshot(F.collection(db, "saloes", uid, "cancelamentos"),
+      q => cb(q.docs.map(d => ({ id: d.id, ...d.data() }))), err => cb(null, err)),
+    apagarCanc: (uid, id) => F.deleteDoc(F.doc(db, "saloes", uid, "cancelamentos", id)).catch(() => {}),
+    criarEspera: (uid, e) => F.addDoc(F.collection(db, "saloes", uid, "espera"), { ...e, criado: F.serverTimestamp() }),
+    ouvirEspera: (uid, cb) => F.onSnapshot(F.collection(db, "saloes", uid, "espera"),
+      q => cb(q.docs.map(d => ({ id: d.id, ...d.data() }))), err => cb(null, err)),
+    apagarEspera: (uid, id) => F.deleteDoc(F.doc(db, "saloes", uid, "espera", id)).catch(() => {}),
     apagarReserva: (uid, d, h) => F.deleteDoc(F.doc(db, "saloes", uid, "reservas", `${d}_${h}`)).catch(() => {})
   };
 }
@@ -115,6 +126,17 @@ function criarSimulacao() {
       ouvintes.push(f); f(); },
     atualizarPedido: (uid, id, campos) => { const d = db(); Object.assign(d.saloes[uid].pedidos[id], campos); gravar(d); avisar(); return Promise.resolve(); },
     lerReservas: (uid, desde) => Promise.resolve(Object.values(((db().saloes[uid] || {}).reservas) || {}).filter(r => r.d >= desde)),
+    statusPedido: (uid, id) => Promise.resolve((((db().saloes[uid] || {}).pedidos || {})[id] || {}).status || null),
+    criarCanc: (uid, c) => { const d = db(); if (!d.saloes[uid]) return erro("permission-denied");
+      const id = "x" + Math.random().toString(36).slice(2, 10); (d.saloes[uid].canc = d.saloes[uid].canc || {})[id] = { ...c }; gravar(d); avisar(); return Promise.resolve({ id }); },
+    ouvirCanc: (uid, cb) => { let ult = ""; const f = () => { const l = Object.entries(((db().saloes[uid] || {}).canc) || {}).map(([id, c]) => ({ id, ...c }));
+        const s = JSON.stringify(l); if (s !== ult) { ult = s; cb(l); } }; ouvintes.push(f); f(); },
+    apagarCanc: (uid, id) => { const d = db(); if (d.saloes[uid] && d.saloes[uid].canc) delete d.saloes[uid].canc[id]; gravar(d); return Promise.resolve(); },
+    criarEspera: (uid, e) => { const d = db(); if (!d.saloes[uid]) return erro("permission-denied");
+      const id = "e" + Math.random().toString(36).slice(2, 10); (d.saloes[uid].espera = d.saloes[uid].espera || {})[id] = { ...e, criado: { seconds: Math.floor(Date.now() / 1000) } }; gravar(d); avisar(); return Promise.resolve({ id }); },
+    ouvirEspera: (uid, cb) => { let ult = ""; const f = () => { const l = Object.entries(((db().saloes[uid] || {}).espera) || {}).map(([id, c]) => ({ id, ...c }));
+        const s = JSON.stringify(l); if (s !== ult) { ult = s; cb(l); } }; ouvintes.push(f); f(); },
+    apagarEspera: (uid, id) => { const d = db(); if (d.saloes[uid] && d.saloes[uid].espera) delete d.saloes[uid].espera[id]; gravar(d); return Promise.resolve(); },
     salvarCopia: (uid, texto) => { const d = db(); d.saloes[uid] = d.saloes[uid] || { pedidos: {} }; d.saloes[uid].copia = { texto, t: Date.now() }; gravar(d); return Promise.resolve(); },
     lerCopia: uid => Promise.resolve((db().saloes[uid] || {}).copia || null),
     apagarReserva: (uid, dd, hh) => { const d = db(); if (d.saloes[uid] && d.saloes[uid].reservas) delete d.saloes[uid].reservas[`${dd}_${hh}`]; gravar(d); return Promise.resolve(); },

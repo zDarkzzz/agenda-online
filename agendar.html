@@ -48,6 +48,13 @@ textarea{resize:none;height:64px}
 .erro{color:#b3261e;font-size:.9rem;margin-top:8px;min-height:1em}
 .ok{text-align:center;padding:26px 16px}.ok .sinal{width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:2rem;margin:0 auto 12px}
 .ok h2{font-size:1.3rem;margin-bottom:6px}
+.meu{border-top:1px solid var(--line);padding:10px 0}.meu:first-of-type{border-top:0;padding-top:0}
+.meu b{display:block}.meu span{display:block;font-size:.88rem;color:var(--muted)}
+.meu .bts{display:flex;gap:8px}.meu .bts .btn{min-height:44px;font-size:.95rem;margin-top:8px}
+.troca{background:var(--soft);border:2px solid var(--accent);border-radius:12px;padding:12px;margin-top:12px;font-size:.95rem}
+.troca .btn{min-height:40px;font-size:.9rem;margin-top:8px}
+.dia.lot{opacity:.55}
+.link{background:none;border:0;color:var(--accent);font-weight:700;text-decoration:underline;cursor:pointer;margin-top:12px;font-size:.92rem;padding:4px 0}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
@@ -67,17 +74,27 @@ const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency
 const SEM = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const SEML = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const uid = new URLSearchParams(location.search).get("s");
-let P = null, sv = null, dia = null, hora = null, reservas = [], avisoOcupado = "";
+let ST = {}, P = null, sv = null, dia = null, hora = null, reservas = [], avisoOcupado = "", troca = null, espera = false;
+// horários pedidos neste celular (para cancelar ou remarcar)
+const KM = "ag-meus-" + uid;
+const meus = () => { try { return JSON.parse(localStorage.getItem(KM)) || []; } catch (e) { return []; } };
+const guardarMeus = l => { try { localStorage.setItem(KM, JSON.stringify(l.slice(-20))); } catch (e) {} };
+const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
+// link pessoal vindo da confirmação: c=ID~CÓDIGO~AAAAMMDD~HHMM
+(() => { const c = new URLSearchParams(location.search).get("c"); if (!c) return;
+  const [id, cod, d, h] = c.split("~"); if (!id || !cod || !/^\d{8}$/.test(d || "") || !/^\d{4}$/.test(h || "")) return;
+  const l = meus(), dd = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, hh = `${h.slice(0, 2)}:${h.slice(2)}`;
+  const x = l.find(z => z.id === id); if (x) { x.d = dd; x.h = hh; x.cod = cod; } else l.push({ id, cod, d: dd, h: hh, svNome: "" });
+  guardarMeus(l); })();
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
 // notificação no celular da dona (app ntfy). Sem o nome da cliente, só serviço, dia e hora.
-function avisarDona(msg) {
+function avisarDona(msg, titulo = "Novo pedido de agendamento", fim = ". Abra o app para aceitar ou recusar.", prio = 4) {
   const t = P && P.aviso; if (!t || !/^[-_A-Za-z0-9]{8,64}$/.test(t)) return;
   const app = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "") + "index.html";
   try {
     fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({
-      topic: t, title: "Novo pedido de agendamento", message: msg + ". Abra o app para aceitar ou recusar.",
-      tags: ["nail_care"], priority: 4, click: app }) }).catch(() => {});
+      topic: t, title: titulo, message: msg + fim, tags: ["nail_care"], priority: prio, click: app }) }).catch(() => {});
   } catch (e) {}
 }
 const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
@@ -102,35 +119,64 @@ function livres(key, dur) {
 }
 function proximosDias() {
   const l = [], d = new Date(); d.setHours(12, 0, 0, 0);
-  for (let i = 0; i <= (+P.dias || 14); i++) { const x = new Date(d); x.setDate(d.getDate() + i); if (!(P.fechado || []).includes(x.getDay())) l.push(kd(x)); }
+  for (let i = 0; i <= (+P.dias || 14); i++) { const x = new Date(d); x.setDate(d.getDate() + i); const k = kd(x); if (!(P.fechado || []).includes(x.getDay()) && !(P.folgas || []).includes(k)) l.push(k); }
   return l;
 }
 
+// pode cancelar ou remarcar? (prazo em horas antes do horário; -1 = só pelo WhatsApp)
+const prazo = () => (P.prazo === undefined ? 12 : +P.prazo);
+const horasAte = x => (new Date(`${x.d}T${x.h}:00`) - new Date()) / 36e5;
+function blocoMeus() {
+  const l = meus().filter(x => x.d >= kd(new Date()) && !x.canc && !["recusado", "cancelado", "remarcado"].includes(ST[x.id])).sort((p, q) => (p.d + p.h).localeCompare(q.d + q.h));
+  if (!l.length || troca) return "";
+  const pz = prazo();
+  return `<section class="passo"><h2>Seus horários</h2>${l.map(x => {
+    const pode = pz >= 0 && horasAte(x) >= pz;
+    const w = zap(P.whats, `Olá! Preciso falar sobre o meu horário de ${nomeDia(x.d)} às ${x.h}.`);
+    const sit = ST[x.id] === "aceito" ? "Confirmado ✓" : ST[x.id] === "novo" ? "Aguardando a confirmação do salão" : "";
+    return `<div class="meu"><b>${nomeDia(x.d)} às ${x.h}</b><span>${[esc(x.svNome || ""), sit, meus().some(z => z.de === x.id && ST[z.id] === "novo") ? "você pediu para remarcar; aguarde a confirmação" : ""].filter(Boolean).join(" · ")}</span>
+      ${pode ? `<div class="bts"><button class="btn sec" data-canc="${esc(x.id)}">Cancelar</button><button class="btn sec" data-rem="${esc(x.id)}">Remarcar</button></div>`
+        : `<span>${pz < 0 ? "Para cancelar ou remarcar, fale com o salão." : `Faltam menos de ${pz} horas. Para cancelar ou remarcar, fale com o salão.`}</span>${w ? `<a class="btn sec" href="${w}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}`}</div>`;
+  }).join("")}</section>`;
+}
+function blocoEspera() {
+  return `<section class="passo"><h2><i>3</i>Lista de espera</h2>
+    <p class="vazio">${livres(dia, sv.dur).length ? "Nenhum horário serve?" : "Este dia está lotado."} Entre na lista de espera de <b>${nomeDia(dia)}</b>. Se abrir uma vaga, ${esc(P.nome || "o salão")} chama você no WhatsApp.</p>
+    <label for="eNome">Seu nome</label><input id="eNome" autocomplete="name" maxlength="50" value="${esc(localStorage.getItem("ag-nome") || "")}">
+    <label for="eTel">Seu WhatsApp (com DDD)</label><input id="eTel" inputmode="tel" autocomplete="tel" maxlength="19" placeholder="18 99999-9999" value="${esc(localStorage.getItem("ag-tel") || "")}">
+    <label for="eObs">Algum horário que prefere? (opcional)</label><input id="eObs" maxlength="60" placeholder="Ex.: depois das 15h">
+    <div class="erro" id="erroE"></div>
+    <button class="btn" id="entrarEspera">Entrar na lista de espera</button>
+    ${livres(dia, sv.dur).length ? `<button class="link" id="voltarHoras">Voltar para os horários livres</button>` : ""}</section>`;
+}
 function desenhar() {
   const dias = proximosDias(), dur = sv ? sv.dur : 30;
   if (dia && sv && !livres(dia, dur).includes(hora)) hora = null;
-  $("tela").innerHTML = `
+  const lot = dia && sv && !livres(dia, dur).length;
+  $("tela").innerHTML = blocoMeus() + (troca ? `<div class="troca"><b>Remarcando:</b> ${nomeDia(troca.d)} às ${troca.h}${troca.svNome ? " · " + esc(troca.svNome) : ""}.<br>Escolha abaixo o novo serviço, dia e horário. O horário antigo continua seu até o salão confirmar o novo.
+    <button class="btn sec" id="desistir">Desistir de remarcar</button></div>` : "") + `
   <section class="passo"><h2><i>1</i>Escolha o serviço</h2><div class="servs">${P.serv.map(s => `
     <button class="serv${sv && sv.id === s.id ? " sel" : ""}" data-sv="${esc(s.id)}"><i style="background:${esc(s.cor)}"></i><b>${esc(s.nome)}</b><small>${brl(s.preco)}<br>${s.dur} min</small></button>`).join("")}</div></section>
   ${sv ? `<section class="passo"><h2><i>2</i>Escolha o dia</h2><div class="diasl">${dias.map(k => { const d = new Date(k + "T12:00"), n = livres(k, dur).length;
-      return `<button class="dia${dia === k ? " sel" : ""}" data-dia="${k}"${n ? "" : " disabled"}><small>${SEM[d.getDay()]}</small><b>${k.slice(8, 10)}</b><small>${n ? n + " livres" : "lotado"}</small></button>`; }).join("")}</div></section>` : ""}
-  ${sv && dia ? `<section class="passo"><h2><i>3</i>Escolha o horário</h2>${avisoOcupado ? `<p class="alerta" role="alert">${esc(avisoOcupado)}</p>` : ""}${livres(dia, dur).length
-      ? `<div class="horas">${livres(dia, dur).map(h => `<button class="hora${hora === h ? " sel" : ""}" data-h="${h}">${h}</button>`).join("")}</div>`
-      : `<p class="vazio">Nenhum horário livre neste dia.</p>`}</section>` : ""}
+      return `<button class="dia${dia === k ? " sel" : ""}${n ? "" : " lot"}" data-dia="${k}"><small>${SEM[d.getDay()]}</small><b>${k.slice(8, 10)}</b><small>${n ? n + " livres" : "lotado"}</small></button>`; }).join("")}</div></section>` : ""}
+  ${sv && dia && (lot || espera) && !troca ? blocoEspera() : ""}
+  ${sv && dia && !(lot && !troca) && !(espera && !troca) ? `<section class="passo"><h2><i>3</i>Escolha o horário</h2>${avisoOcupado ? `<p class="alerta" role="alert">${esc(avisoOcupado)}</p>` : ""}${livres(dia, dur).length
+      ? `<div class="horas">${livres(dia, dur).map(h => `<button class="hora${hora === h ? " sel" : ""}" data-h="${h}">${h}</button>`).join("")}</div>${troca ? "" : `<button class="link" id="querEspera">Nenhum horário serve? Entre na lista de espera</button>`}`
+      : `<p class="vazio">Nenhum horário livre neste dia. Escolha outro dia.</p>`}</section>` : ""}
   ${sv && dia && hora ? `<section class="passo"><h2><i>4</i>Seus dados</h2>
     <label for="cNome">Seu nome</label><input id="cNome" autocomplete="name" maxlength="50" value="${esc(localStorage.getItem("ag-nome") || "")}">
     <label for="cTel">Seu WhatsApp (com DDD)</label><input id="cTel" inputmode="tel" autocomplete="tel" maxlength="19" placeholder="18 99999-9999" value="${esc(localStorage.getItem("ag-tel") || "")}">
     <label for="cObs">Observação (opcional)</label><textarea id="cObs" maxlength="150" placeholder="Ex.: cor do esmalte"></textarea>
     <div class="resumo"><b>${esc(sv.nome)}</b> · ${brl(sv.preco)}<br>${nomeDia(dia)} às ${hora} (até ${hm(min(hora) + sv.dur)})</div>
     <div class="erro" id="erro"></div>
-    <button class="btn" id="pedir">Pedir este horário</button></section>` : ""}`;
+    <button class="btn" id="pedir">${troca ? "Pedir para remarcar" : "Pedir este horário"}</button></section>` : ""}`;
   if (dia) { const el = document.querySelector(".dia.sel"); if (el) el.scrollIntoView({ block: "nearest", inline: "center" }); }
 }
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !P) return;
   if (b.dataset.sv) { sv = P.serv.find(s => s.id === b.dataset.sv); desenhar(); document.querySelector(".diasl")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-  else if (b.dataset.dia) { dia = b.dataset.dia; hora = null; avisoOcupado = ""; desenhar(); document.querySelector(".horas")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.dataset.dia) { dia = b.dataset.dia; hora = null; avisoOcupado = ""; espera = false; desenhar(); document.querySelector(".horas")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
   else if (b.dataset.h) { hora = b.dataset.h; avisoOcupado = ""; desenhar(); $("cNome")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
   else if (b.id === "pedir") {
     const nome = $("cNome").value.trim(), tel = $("cTel").value.trim(), obs = $("cObs").value.trim();
@@ -147,27 +193,74 @@ document.addEventListener("click", async e => {
     if (!livres(dia, sv.dur).includes(hora)) return ocupado();
     b.textContent = "Enviando…";
     try {
-      await nuvem.criarPedido(uid, { nome, tel, sv: sv.id, svNome: sv.nome, d: dia, h: hora, dur: sv.dur, obs });
+      const cod = codigo(), pd = { nome, tel, sv: sv.id, svNome: sv.nome, d: dia, h: hora, dur: sv.dur, obs, cod };
+      if (troca) Object.assign(pd, { troca: troca.id, trocaCod: troca.cod, trocaD: troca.d, trocaH: troca.h });
+      const r = await nuvem.criarPedido(uid, pd);
       localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
-      avisarDona(`${sv.nome} · ${nomeDia(dia)} às ${hora}`);
-      const w = zap(P.whats, `Olá! Aqui é ${nome}. Acabei de pedir um horário pelo link: ${sv.nome}, ${nomeDia(dia)} às ${hora}.`);
+      const l = meus(); l.push({ id: r.id, cod, d: dia, h: hora, svNome: sv.nome, ...(troca ? { de: troca.id } : {}) }); guardarMeus(l);
+      if (troca) avisarDona(`De ${nomeDia(troca.d)} às ${troca.h} para ${sv.nome} · ${nomeDia(dia)} às ${hora}`, "Pedido de remarcação");
+      else avisarDona(`${sv.nome} · ${nomeDia(dia)} às ${hora}`);
+      const w = zap(P.whats, troca ? `Olá! Aqui é ${nome}. Pedi pelo link para remarcar meu horário de ${nomeDia(troca.d)} às ${troca.h} para ${nomeDia(dia)} às ${hora}.` : `Olá! Aqui é ${nome}. Acabei de pedir um horário pelo link: ${sv.nome}, ${nomeDia(dia)} às ${hora}.`);
       $("sub").textContent = "Pedido enviado";
-      $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>Pedido enviado!</h2>
+      const eraTroca = troca; troca = null;
+      $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>${eraTroca ? "Pedido de remarcação enviado!" : "Pedido enviado!"}</h2>
         <p>${esc(sv.nome)}<br><b>${nomeDia(dia)} às ${hora}</b></p>
-        <p class="vazio" style="margin-top:10px">Seu horário fica garantido quando ${esc(P.nome || "o salão")} confirmar. A confirmação chega no seu WhatsApp.</p>
+        <p class="vazio" style="margin-top:10px">${eraTroca ? `Seu horário de ${nomeDia(eraTroca.d)} às ${eraTroca.h} continua seu até ${esc(P.nome || "o salão")} confirmar o novo. A confirmação chega no seu WhatsApp.` : `Seu horário fica garantido quando ${esc(P.nome || "o salão")} confirmar. A confirmação chega no seu WhatsApp.`}</p>
         ${w ? `<a class="btn" href="${w}" target="_blank" rel="noopener">Avisar pelo WhatsApp</a>` : ""}
         <button class="btn sec" id="outro">Marcar outro horário</button></div>`;
     } catch (err) {
       if (err && err.code === "ocupado") { try { await atualizar(); } catch (e) {} return ocupado(); }
       b.disabled = false; b.textContent = "Pedir este horário"; $("erro").textContent = msgErro(err);
     }
-  } else if (b.id === "outro") { location.reload(); }
+  } else if (b.id === "outro") { location.href = location.href.split("&c=")[0]; }
+  else if (b.id === "querEspera") { espera = true; hora = null; desenhar(); $("eNome")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (b.id === "voltarHoras") { espera = false; desenhar(); }
+  else if (b.id === "desistir") { troca = null; desenhar(); scrollTo(0, 0); }
+  else if (b.dataset.rem) { troca = meus().find(x => x.id === b.dataset.rem) || null; espera = false; hora = null; desenhar(); scrollTo(0, 0); }
+  else if (b.dataset.canc) {
+    const x = meus().find(z => z.id === b.dataset.canc); if (!x) return;
+    if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para cancelar"; return; }
+    b.disabled = true; b.textContent = "Cancelando…";
+    try {
+      await nuvem.criarCanc(uid, { p: x.id, cod: x.cod, tipo: "cancelar" });
+      guardarMeus(meus().map(z => (z.id === x.id ? { ...z, canc: 1 } : z)));
+      avisarDona(`${x.svNome ? x.svNome + " · " : ""}${nomeDia(x.d)} às ${x.h}`, "Horário cancelado pela cliente", ". O horário já pode ser liberado no app.", 4);
+      const w = zap(P.whats, `Olá! Cancelei pelo link o meu horário de ${nomeDia(x.d)} às ${x.h}.`);
+      $("sub").textContent = "Horário cancelado";
+      $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>Horário cancelado</h2><p>${nomeDia(x.d)} às ${x.h}</p>
+        <p class="vazio" style="margin-top:10px">O salão já foi avisado. Obrigada por avisar com antecedência!</p>
+        ${w ? `<a class="btn sec" href="${w}" target="_blank" rel="noopener">Mandar mensagem no WhatsApp</a>` : ""}
+        <button class="btn" id="outro">Marcar outro horário</button></div>`;
+    } catch (err) { b.disabled = false; b.textContent = "Não deu certo. Tente de novo"; }
+  }
+  else if (b.id === "entrarEspera") {
+    const nome = $("eNome").value.trim(), tel = $("eTel").value.trim(), obs = $("eObs").value.trim();
+    if (nome.length < 2) return $("erroE").textContent = "Escreva o seu nome.";
+    if (tel.replace(/\D/g, "").length < 10) return $("erroE").textContent = "Escreva o seu WhatsApp com DDD.";
+    b.disabled = true; b.textContent = "Enviando…";
+    try {
+      const e = { nome, tel, d: dia, sv: sv.id, svNome: sv.nome }; if (obs) e.obs = obs;
+      await nuvem.criarEspera(uid, e);
+      localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
+      avisarDona(`${sv.nome} · ${nomeDia(dia)}`, "Cliente na lista de espera", ". Se abrir uma vaga, chame pelo app.", 3);
+      $("sub").textContent = "Você está na lista de espera";
+      $("tela").innerHTML = `<div class="passo ok"><div class="sinal">⏳</div><h2>Você está na lista de espera</h2>
+        <p>${esc(sv.nome)}<br><b>${nomeDia(dia)}</b></p>
+        <p class="vazio" style="margin-top:10px">Se abrir uma vaga nesse dia, ${esc(P.nome || "o salão")} chama você no WhatsApp.</p>
+        <button class="btn sec" id="outro">Ver outros dias</button></div>`;
+    } catch (err) { b.disabled = false; b.textContent = "Entrar na lista de espera"; $("erroE").textContent = msgErro(err); }
+  }
 });
 
 // busca de novo os horários ocupados e os já pedidos
 async function atualizar() {
   const [p, r] = await Promise.all([nuvem.lerPublico(uid), nuvem.lerReservas ? nuvem.lerReservas(uid, kd(new Date())).catch(() => []) : []]);
   if (p) P = p; reservas = r || [];
+  if (nuvem.statusPedido) {
+    const l = meus().filter(x => x.d >= kd(new Date()) && !x.canc);
+    const st = await Promise.all(l.map(x => nuvem.statusPedido(uid, x.id).catch(() => undefined)));
+    l.forEach((x, i) => { if (st[i] !== undefined) ST[x.id] = st[i]; });
+  }
 }
 (async () => {
   if (!configurado) return aviso("Agendamento indisponível", "O agendamento online deste salão ainda não está funcionando.");
@@ -181,7 +274,7 @@ async function atualizar() {
   desenhar();
   // a cada minuto, confere de novo o que já foi ocupado (sem mexer no que a cliente está digitando)
   setInterval(async () => {
-    if (!sv || !$("tela") || document.querySelector(".ok") || document.activeElement?.matches("input,textarea")) return;
+    if (!sv || !$("tela") || document.querySelector(".ok") || espera || document.activeElement?.matches("input,textarea")) return;
     try { await atualizar(); } catch (e) { return; }
     if (hora && !livres(dia, sv.dur).includes(hora)) { avisoOcupado = `O horário das ${hora} acabou de ser ocupado. Escolha outro horário.`; hora = null; }
     desenhar();

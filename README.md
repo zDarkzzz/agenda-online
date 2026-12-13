@@ -25,6 +25,8 @@ Depois disso, abra o app, vá em **Ajustes → Agenda online**, toque em **Criar
 - Os **pedidos** das clientes (nome, WhatsApp, serviço, dia e horário). Só a dona da conta consegue ler.
 - As **reservas** dos horários já pedidos (só dia, hora e duração). Elas impedem que duas clientes peçam o mesmo horário e somem quando a dona aceita ou recusa o pedido.
 
+- Os **cancelamentos** pedidos pela cliente no link pessoal (só o número do pedido e um código secreto). O app da dona confere o código antes de liberar o horário.
+- A **lista de espera** (nome, WhatsApp, dia e serviço). Só a dona da conta consegue ler; os dias que já passaram saem sozinhos.
 - O **aviso de novo pedido** (opcional): quando uma cliente pede horário, a página manda uma notificação pelo ntfy.sh para o canal da dona, só com serviço, dia e hora (sem o nome da cliente).
 - A **cópia na nuvem**: uma cópia completa da agenda (clientes, pagamentos, pacotes, despesas), guardada sozinha a cada mudança. Só a dona da conta consegue ler. Serve para trocar de celular ou recuperar tudo se perder o aparelho.
 

@@ -164,6 +164,18 @@ details.txt{margin-top:12px}details.txt summary{cursor:pointer;font-size:.85rem;
 .dias{display:flex;flex-wrap:wrap;gap:6px}.dias label{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;border:1px solid var(--line);border-radius:18px;padding:6px 10px;font-size:.85rem!important;color:var(--ink)!important;cursor:pointer}
 .dias input{width:18px!important;height:18px;accent-color:var(--accent)}
 .nota{font-size:.75rem;color:var(--muted);margin-top:10px}
+.ag.bq{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,var(--bg) 0 8px,var(--soft) 8px 16px)}
+.etq.bqd{background:var(--soft);color:var(--muted);border:1px dashed var(--muted)}
+.extra{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 12px}
+.extra>summary{font-weight:700;cursor:pointer;list-style-position:inside}
+.extra .lin{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.extra .lin:first-of-type{border-top:0}
+.extra .lin div{flex:1 1 180px}.extra .lin b{display:block}.extra .lin span{font-size:.82rem;color:var(--muted)}
+.extra .lin .btn{min-height:38px;font-size:.8rem;padding:0 12px}.extra a.btn{display:inline-flex;align-items:center;text-decoration:none}
+:is(.extra,.ped,.aniv) a.btn:not(.pri){color:var(--ink)}:is(.extra,.ped,.aniv) a.btn.pri{color:var(--accent-ink)}
+.aniv{background:light-dark(#fff3fa,#2f2029);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.9rem}
+.aniv span{flex:1 1 200px}.aniv a.btn{display:inline-flex;align-items:center;text-decoration:none;min-height:38px}
+.falta{color:#b3261e;font-weight:700}
 /* Folha */
 .fundo{position:fixed;inset:0;background:rgba(20,12,16,.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .fundo.on{display:flex}
@@ -220,6 +232,7 @@ details.txt{margin-top:12px}details.txt summary{cursor:pointer;font-size:.85rem;
 <section class="tela on" data-tela="agenda">
 <div id="pedidosOnline"></div>
 <div id="bkAvisoTopo"></div>
+<div id="anivHoje"></div>
 <section class="hoje"><div class="hcab"><button class="btn sq" id="dAnt" aria-label="Dia anterior">‹</button><h2 id="hojeTit">Hoje</h2><button class="btn sq" id="dProx" aria-label="Próximo dia">›</button></div><div class="hlist" id="hojeLista"></div><div id="confBar"></div></section>
 <div class="nav">
   <button class="btn sq" id="ant" aria-label="Mês anterior">‹</button>
@@ -253,6 +266,7 @@ details.txt{margin-top:12px}details.txt summary{cursor:pointer;font-size:.85rem;
 <p class="vazio" style="margin-bottom:10px" id="cliInfo"></p>
 <input id="cBusca" class="busca" placeholder="Buscar pelo nome" autocomplete="off" aria-label="Buscar cliente">
 <div class="acoes" style="margin:10px 0 12px"><button class="btn pri" data-act="cliNovo">+ Nova cliente</button></div>
+<div id="cliExtra"></div>
 <div id="cLista"></div>
 </section>
 
@@ -318,7 +332,7 @@ function prepara(){
   // nomes novos: "Só mão" vira "Mão" e "Só pé" vira "Pé" (uma vez só)
   if(!S.cfg.mig1){const n=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
     S.serv.forEach(s=>{if(n(s.nome)==="so mao")s.nome="Mão";else if(n(s.nome)==="so pe")s.nome="Pé"});S.cfg.mig1=1;salvar()}
-  S.pp=S.pp||{};S.desp=S.desp||[];S.cfg.nome=S.cfg.nome||"";
+  S.pp=S.pp||{};S.desp=S.desp||[];S.cfg.nome=S.cfg.nome||"";S.bloq=S.bloq||{};
   if(S.cli)return;S.cli=[];
   Object.keys(S.ag).sort().forEach(d=>S.ag[d].forEach(x=>{if(!x.cli)return;let c=achaCli(x.cli);
     if(!c){c={id:uid(),nome:x.cli.trim(),tel:"",obs:"",ex:1};S.cli.push(c)}
@@ -393,6 +407,15 @@ function durTxt(){const p=F.plano,its=p.itens,l=[];its.forEach(it=>l.push(sv(it.
 function servJunto(ids){return S.serv.filter(z=>ids.every(i=>combina(i,z.id))).sort((x,y)=>palavras(x.nome).length-palavras(y.nome).length)[0]}
 // tempo do atendimento: o maior entre o serviço escolhido e a soma dos serviços do plano usados nele
 const durAg=x=>Math.max(+sv(x.sv).dur||30,(x.pl||[]).reduce((s,i)=>s+(+sv(i).dur||0),0));
+// bloqueios: intervalo fixo (almoço) todo dia + bloqueios do dia. Em minutos [início, fim]
+const blDe=key=>(S.bloq&&S.bloq[key])||[];
+const diaBloq=key=>blDe(key).some(b=>b.dia);
+function bloqDia(key){const l=[],al=S.cfg.almoco;
+  if(al&&al.i&&al.f&&min(al.f)>min(al.i))l.push([min(al.i),min(al.f)]);
+  for(const b of blDe(key))l.push(b.dia?[0,1440]:[min(b.i),min(b.f)]);return l}
+// faltas de uma cliente (pelo nome)
+const faltasDe=nome=>atendsDe(nome).filter(o=>o.x.st==="f").length;
+const txtFaltas=n=>n?`Faltou ${n} ${n===1?"vez":"vezes"}`:"";
 // nome do atendimento: se o serviço escolhido não cobre tudo do plano, mostra os itens (ex.: "Mão + Pé")
 const nomeAg=x=>(x.pl&&x.pl.length>1&&!x.pl.every(i=>combina(i,x.sv)))?x.pl.map(i=>sv(i).nome).join(" + "):sv(x.sv).nome;
 // pacotes de uma cliente que começam dentro do mês
@@ -438,7 +461,7 @@ function desenhar(){
     const l=doDia(k(ano,mes,d)),hj=ano===hoje.getFullYear()&&mes===hoje.getMonth()&&d===hoje.getDate();
     h+=`<button class="g-dia${hj?" hj":""}" data-act="dia" data-d="${d}" aria-label="Dia ${d}, ${l.length} horários">
       <span class="g-num">${d}${l.length?`<em>${l.length}</em>`:""}</span>
-      ${l.slice(0,lim).map(x=>{const t=tagAg(x);return `<span class="etq ${x.st}" style="${t.st}">${t.pre}${lim===2?x.h.replace(/^0/,""):x.h}<i style="font-style:normal"> ${esc(x.cli.split(" ")[0])}</i></span>`}).join("")}
+      ${diaBloq(k(ano,mes,d))?`<span class="etq bqd">Bloqueado</span>`:""}${l.slice(0,lim).map(x=>{const t=tagAg(x);return `<span class="etq ${x.st}" style="${t.st}">${t.pre}${lim===2?x.h.replace(/^0/,""):x.h}<i style="font-style:normal"> ${esc(x.cli.split(" ")[0])}</i></span>`}).join("")}
       ${l.length>lim?`<span class="mais">+${l.length-lim}</span>`:""}</button>`;
   }
   $("grade").innerHTML=h;
@@ -462,7 +485,7 @@ function desenhar(){
   const am=new Date(hoje0);am.setDate(am.getDate()+1);const amK=k(am.getFullYear(),am.getMonth(),am.getDate());
   const la=(S.ag[amK]||[]).filter(x=>x.st==="a"),nc=la.filter(x=>x.cf).length;
   $("confBar").innerHTML=la.length?`<button class="btn${nc<la.length?" pri":""}" data-act="conf">${nc<la.length?`Confirmar horários de amanhã (${nc} de ${la.length} confirmados)`:(la.length===1?"Amanhã: o horário está confirmado":`Amanhã: todos os ${la.length} horários confirmados`)}</button>`:"";
-  desenharGanhosExtra(mn);
+  desenharGanhosExtra(mn);anivHoje();
   $("hojeLista").innerHTML=lh.length?lh.map(x=>{const t=tagAg(x);return `<button class="hit" data-act="hojeDia" style="${t.st}"><b>${t.pre}${x.h}</b><span>${esc(x.cli)}<br>${esc(nomeAg(x))}${x.st!=="a"||x.cf?" · "+stTxt(x):""}</span></button>`}).join("")+volta:`<div class="hvz"><span class="vazio">Nenhum horário marcado neste dia.</span><button class="btn" data-act="hojeNovo">+ Marcar</button>${volta}</div>`;
 }
 
@@ -470,13 +493,19 @@ let dSel=null;
 function folhaDia(d){
   dSel=d;folhaAt="dia";const key=k(ano,mes,d),l=doDia(key),dt=new Date(ano,mes,d);
   const tot=l.filter(x=>x.st!=="f").reduce((a,x)=>a+(+x.val||0),0);
+  const al=S.cfg.almoco,temAl=al&&al.i&&al.f&&min(al.f)>min(al.i);
   abrirFolha(`<h2>${SEML[dt.getDay()]}, ${d} de ${dt.toLocaleDateString("pt-BR",{month:"long"})}</h2>
+   ${blDe(key).map(b=>`<div class="ag bq"><div class="h">${b.dia?"Dia todo":b.i}${b.dia?"":`<small>até ${b.f}</small>`}</div>
+     <div><div class="q">Bloqueado${b.m?`<span class="st">${esc(b.m)}</span>`:""}</div><div class="d">O link não mostra ${b.dia?"este dia":"esses horários"} para as clientes.</div>
+     <div class="bt"><button class="btn" data-act="desbloq" data-k="${key}" data-id="${b.id}">Desbloquear</button></div></div></div>`).join("")}
+   ${temAl?`<p class="vazio" style="margin:2px 0 8px">Intervalo fixo: ${al.i} às ${al.f} (muda em Ajustes).</p>`:""}
    ${l.length?l.map(x=>{const s=sv(x.sv),fim=hm(min(x.h)+durAg(x));
-     const tel=telDe(x),msg=msgConf(x,key);
+     const tel=telDe(x),msg=msgConf(x,key),nf=faltasDe(x.cli);
      return `<div class="ag${x.st==="c"?" feito":""}${x.pend?" devendo":""}" style="border-left-color:${cor(x.sv)};--fc:${cor(x.sv)}"><div class="h">${x.st==="c"?(x.pend?`<span style="color:#b3261e">$</span> `:`<span style="color:light-dark(#2f8a4a,#8fd19e)">✓</span> `):""}${x.h}<small>até ${fim}</small></div>
       <div><div class="q">${esc(x.cli)}<span class="st${x.pend?" pend":x.st==="a"&&x.cf?" cf":""}">${stTxt(x)}</span>${x.pl&&x.pl.length?`<span class="st">Plano${x.fx?" · fixo":""}</span>`:""}</div>
       <div class="d">${x.pl&&x.pl.length?"Plano: "+esc(nomeOp(x.pl))+(+x.val?" · "+brl(x.val):""):esc(nomeAg(x))+" · "+brl(x.val)}${(x.tel||achaCli(x.cli)?.tel)?" · "+esc(x.tel||achaCli(x.cli).tel):""}</div>
       ${x.obs?`<div class="d">${esc(x.obs)}</div>`:""}
+      ${nf&&x.st==="a"?`<div class="d falta">${txtFaltas(nf)}</div>`:""}
       <div class="bt">
         ${x.st!=="c"?`<button class="btn" data-act="st" data-id="${x.id}" data-st="c">Concluído</button>`:`<button class="btn" data-act="st" data-id="${x.id}" data-st="a">Desfazer</button>`}
         ${x.st==="a"?`<button class="btn" data-act="st" data-id="${x.id}" data-st="f">Faltou</button>`:""}
@@ -487,8 +516,18 @@ function folhaDia(d){
       </div></div></div>`}).join("")
      :`<p class="vazio">Nenhum horário neste dia.</p>`}
    ${l.length?`<p class="d" style="color:var(--muted);font-size:.85rem">Total do dia: <b>${brl(tot)}</b></p>`:""}
-   <div class="acoes"><button class="btn" data-act="fechar">Fechar</button><button class="btn pri" data-act="novo">+ Novo horário</button></div>`);
+   ${window.esperaDia?window.esperaDia(key):""}
+   <div class="acoes"><button class="btn" data-act="fechar">Fechar</button><button class="btn" data-act="bloqNovo">Bloquear horário</button><button class="btn pri" data-act="novo">+ Novo horário</button></div>`);
 }
+// bloquear o dia todo ou um pedaço do dia
+function folhaBloq(){const key=k(ano,mes,dSel),dt=new Date(ano,mes,dSel);
+  abrirFolha(`<h2>Bloquear horário</h2>
+   <p class="vazio">${SEML[dt.getDay()]}, ${dSel}/${pad(mes+1)}. O horário bloqueado some do link das clientes e fica fechado na sua agenda.</p>
+   <label class="chk"><input type="checkbox" id="bqDia"> Bloquear o dia todo</label>
+   <div class="linha" id="bqHoras"><div><label for="bqI">De</label><input id="bqI" type="time" value="12:00"></div><div><label for="bqF">Até</label><input id="bqF" type="time" value="13:00"></div></div>
+   <label for="bqM">Motivo (opcional, só você vê)</label><input id="bqM" maxlength="40" placeholder="Ex.: folga, médico, feriado">
+   <div class="aviso" id="bqAviso"></div>
+   <div class="acoes"><button class="btn" data-act="voltar">Voltar</button><button class="btn pri" data-act="bloqSalvar">Bloquear</button></div>`)}
 
 let F=null; // formulário em edição
 function folhaForm(id){
@@ -522,7 +561,7 @@ function folhaForm(id){
 }
 const fA=()=>+F._d.slice(0,4),fM=()=>+F._d.slice(5,7)-1;
 function ocupados(){
-  return (S.ag[F._d]||[]).filter(a=>a.id!==F.id&&a.st!=="f").map(a=>[min(a.h),min(a.h)+durAg(a)]);
+  return (S.ag[F._d]||[]).filter(a=>a.id!==F.id&&a.st!=="f").map(a=>[min(a.h),min(a.h)+durAg(a)]).concat(bloqDia(F._d));
 }
 function conflito(h){const s=min(h),e=s+durAg(F);return ocupados().some(([a,b])=>s<b&&e>a)}
 function desenharForm(){
@@ -558,7 +597,7 @@ function desenharForm(){
   else $("fPlano").innerHTML="";
   const verSv=F._tipo!=="pac";$("lSv").hidden=!verSv;$("fSv").hidden=!verSv;$("fValBox").hidden=!verSv;
   $("btSalvarAg").textContent=F._tipo==="pac"&&pc&&F.pl.length&&!pk?"Continuar: montar as 4 semanas":"Salvar";
-  $("fAviso").textContent=F.h&&conflito(F.h)?"Atenção: esse horário bate com outro atendimento.":"";
+  $("fAviso").textContent=diaBloq(F._d)?"Atenção: este dia está bloqueado. Se precisar, marque em Outro horário.":F.h&&conflito(F.h)?"Atenção: esse horário bate com outro atendimento ou bloqueio.":"";
 }
 const nomeOp=ids=>ids.length>1?(servJunto(ids)?.nome||ids.map(i=>sv(i).nome).join(" + ")):sv(ids[0]).nome;
 // plano usado no formulário: o da cliente salva, ou o novo plano marcado agora
@@ -715,9 +754,43 @@ function listarCli(){
   const l=S.cli.filter(c=>norm(c.nome).includes(q)).sort((p,r)=>p.nome.localeCompare(r.nome,"pt-BR"));
   $("cLista").innerHTML=l.length?l.map(c=>{const at=atendsDe(c.nome).filter(o=>o.x.st!=="f");
       const pas=at.filter(o=>o.d<=hj),fut=at.filter(o=>o.d>hj);
-      const info=[c.tel,pas.length+(pas.length===1?" atendimento":" atendimentos"),pas.length?"último "+br(pas[pas.length-1].d):"",fut.length?"próximo "+br(fut[0].d):""].filter(Boolean).join(" · ");
+      const nf=faltasDe(c.nome);
+      const info=[c.tel,pas.length+(pas.length===1?" atendimento":" atendimentos"),pas.length?"último "+br(pas[pas.length-1].d):"",fut.length?"próximo "+br(fut[0].d):"",nf?(nf===1?"1 falta":nf+" faltas"):""].filter(Boolean).join(" · ");
       return `<button class="cli" data-act="cliEd" data-id="${c.id}"><b>${esc(c.nome)}</b><span>${esc(info)}</span></button>`}).join("")
-    :`<p class="vazio">${S.cli.length?"Nenhuma cliente com esse nome.":"Nenhuma cliente cadastrada ainda."}</p>`}
+    :`<p class="vazio">${S.cli.length?"Nenhuma cliente com esse nome.":"Nenhuma cliente cadastrada ainda."}</p>`;
+  $("cliExtra").innerHTML=q?"":extrasCli()}
+// ---------- aniversariantes e clientes sumidas ----------
+const primeiro=n=>String(n||"").trim().split(/\s+/)[0];
+const linkAg=()=>{try{return window.linkAgendamento?window.linkAgendamento():""}catch(e){return ""}};
+const nascTxt=c=>c&&/^\d{2}-\d{2}$/.test(c.nasc||"")?c.nasc.slice(3)+"/"+c.nasc.slice(0,2):"";
+function msgAniv(c){const pr=String(S.cfg.presente||"").trim();
+  return `Feliz aniversário, ${primeiro(c.nome)}! 🎉${apres()} Desejo um dia lindo e um ano cheio de coisas boas.${pr?" E tem presente: "+pr+".":""}${linkAg()?" Para marcar: "+linkAg():""}`}
+function msgSumida(c){return `Oi, ${primeiro(c.nome)}! Tudo bem?${apres()} Faz um tempinho que você não vem e estou com saudade 💅 Que tal marcar um horário?${linkAg()?" Escolha o dia aqui: "+linkAg():""}`}
+// aniversariantes de hoje até daqui a 7 dias
+function anivProximos(){const l=[];for(let i=0;i<=7;i++){const key=addD(hojeK(),i),md=key.slice(5);
+    S.cli.forEach(c=>{if(!c.ex&&c.nasc===md)l.push({c,i,key})})}return l}
+function sumidas(dias){const hj=hojeK(),l=[];let avisadas=0;
+  S.cli.forEach(c=>{if(c.ex)return;const at=atendsDe(c.nome);if(at.some(o=>o.x.st==="a"&&o.d>=hj))return;
+    const feitos=at.filter(o=>o.x.st==="c"&&o.d<=hj);if(!feitos.length)return;
+    const ult=feitos[feitos.length-1].d,sem=difD(hj,ult);if(sem<dias)return;
+    if(c.avSum&&difD(hj,c.avSum)<dias){avisadas++;return}
+    l.push({c,ult,sem})});
+  return {l:l.sort((p,q)=>q.sem-p.sem),avisadas}}
+function extrasCli(){const an=anivProximos(),dias=+S.cfg.sumDias||30,{l,avisadas}=sumidas(dias),ano0=String(hoje.getFullYear());
+  const botao=(c,msg,act,feito)=>{const t=telDe({cli:c.nome,tel:c.tel});
+    return feito?`<span class="vazio">Mensagem enviada ✓</span>`:t?`<a class="btn" href="${wa(t,msg)}" target="_blank" rel="noopener" data-act="${act}" data-id="${c.id}">Mandar no WhatsApp</a>`:`<span class="vazio">Sem WhatsApp</span>`};
+  return `<details class="extra"${an.length?" open":""}><summary>🎂 Aniversariantes${an.length?` (${an.length})`:""}</summary>
+    ${an.length?an.map(({c,i,key})=>`<div class="lin"><div><b>${esc(c.nome)}</b><span>${i===0?"Hoje!":i===1?"Amanhã":SEML[new Date(key+"T12:00").getDay()]+", "+br5(key)}</span></div>${i===0?botao(c,msgAniv(c),"anivAvisou",c.avAniv===ano0):""}</div>`).join("")
+      :`<p class="vazio" style="padding:6px 0">Ninguém faz aniversário nos próximos 7 dias. Coloque o aniversário no cadastro de cada cliente.</p>`}</details>
+  <details class="extra"><summary>💌 Clientes sumidas${l.length?` (${l.length})`:""}</summary>
+    <label for="sumDias">Sem vir há pelo menos</label><select id="sumDias">${[30,45,60,90].map(n=>`<option value="${n}"${dias===n?" selected":""}>${n} dias</option>`).join("")}</select>
+    ${l.length?l.slice(0,40).map(({c,ult,sem})=>`<div class="lin"><div><b>${esc(c.nome)}</b><span>Última vez em ${br5(ult)}/${ult.slice(2,4)} · faz ${sem} dias</span></div>${botao(c,msgSumida(c),"sumAvisou",false)}</div>`).join("")
+      :`<p class="vazio" style="padding:6px 0">Nenhuma cliente sumida. 🎉</p>`}
+    ${avisadas?`<p class="vazio">${avisadas} ${avisadas===1?"cliente já recebeu":"clientes já receberam"} a mensagem e ${avisadas===1?"volta":"voltam"} para a lista se continuar${avisadas===1?"":"em"} sem vir.</p>`:""}</details>`}
+function anivHoje(){const el=$("anivHoje");if(!el)return;const ano0=String(hoje.getFullYear());
+  const l=anivProximos().filter(o=>o.i===0&&o.c.avAniv!==ano0);
+  el.innerHTML=l.map(({c})=>{const t=telDe({cli:c.nome,tel:c.tel});
+    return `<div class="aniv"><span>🎂 Hoje é aniversário de <b>${esc(c.nome)}</b>!</span>${t?`<a class="btn pri" href="${wa(t,msgAniv(c))}" target="_blank" rel="noopener" data-act="anivAvisou" data-id="${c.id}">Mandar parabéns</a>`:""}</div>`}).join("")}
 function folhaCli(id){
   const c=id?S.cli.find(x=>x.id===id):{id:null,nome:"",tel:"",obs:""};
   F={...c,plano:c.plano?JSON.parse(JSON.stringify(c.plano)):planoPadrao()};
@@ -727,6 +800,8 @@ function folhaCli(id){
   abrirFolha(`<h2>${id?"Editar cliente":"Nova cliente"}</h2>
    <label for="ciNome">Nome</label><input id="ciNome" value="${esc(c.nome)}" maxlength="60" placeholder="Nome da cliente">
    <label for="ciTel">WhatsApp (com DDD)</label><input id="ciTel" inputmode="tel" value="${esc(c.tel)}" placeholder="18 99999-9999">
+   <label for="ciNasc">Aniversário (dia/mês)</label><input id="ciNasc" inputmode="numeric" maxlength="5" value="${esc(nascTxt(c))}" placeholder="Ex.: 15/03">
+   ${id&&faltasDe(c.nome)?`<p class="falta" style="margin-top:8px;font-size:.9rem">${txtFaltas(faltasDe(c.nome))}</p>`:""}
    <label for="ciObs">Observação</label><textarea id="ciObs" maxlength="200" placeholder="Ex.: prefere esmalte claro, unha quadrada">${esc(c.obs)}</textarea>
    <label class="chk"><input type="checkbox" id="ciPlano"${F.plano.ativo?" checked":""}> Tem plano mensal (pacote de 4 semanas)</label>
    <div id="ciPlanoBox"></div>
@@ -792,7 +867,14 @@ function folhaAjustes(){
    <div><label for="cFim">Fecha às</label><input id="cFim" type="time" value="${fim}"></div></div>
    <label for="cPasso">Intervalo entre horários</label>
    <select id="cPasso">${[15,20,30,45,60].map(p=>`<option value="${p}"${+passo===p?" selected":""}>${p} minutos</option>`).join("")}</select>
+   <label>Intervalo fixo todo dia (almoço). Deixe em branco se não tiver.</label>
+   <div class="linha"><div><label for="cAlI">De</label><input id="cAlI" type="time" value="${esc((S.cfg.almoco||{}).i||"")}"></div>
+   <div><label for="cAlF">Até</label><input id="cAlF" type="time" value="${esc((S.cfg.almoco||{}).f||"")}"></div></div>
    <div class="acoes"><button class="btn pri" data-act="salvarCfg">Salvar horário</button></div>
+   <h3 class="sec">Presente de aniversário</h3>
+   <p class="vazio">Vai junto na mensagem de feliz aniversário (opcional).</p>
+   <label for="cPres">Presente</label><input id="cPres" maxlength="100" value="${esc(S.cfg.presente||"")}" placeholder="Ex.: 10% de desconto no seu próximo horário deste mês">
+   <div class="acoes"><button class="btn pri" data-act="salvarPres">Salvar presente</button></div>
    <h3 class="sec">Cópias automáticas</h3>
    <p class="vazio">O app guarda sozinho, todo dia, uma cópia da agenda dentro do próprio aparelho (últimos 7 dias). Serve para voltar atrás se algo for apagado sem querer.</p>
    <div style="margin-top:8px">${LS.get(COP,[]).map((c,i)=>{const s=JSON.parse(c.s);return `<div class="copia"><div><b>${c.d.slice(8,10)}/${c.d.slice(5,7)} às ${new Date(c.t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</b><br><span>${nHor(s)} horários · ${(s.cli||[]).length} clientes${c.m?" · "+esc(c.m):""}</span></div>
@@ -911,7 +993,18 @@ document.addEventListener("click",e=>{
   else if(a==="ajustes")irPara("ajustes");
   else if(a==="mAnt"){mes--;if(mes<0){mes=11;ano--}desenhar()}
   else if(a==="mProx"){mes++;if(mes>11){mes=0;ano++}desenhar()}
-  else if(a==="salvarCfg"){Object.assign(S.cfg,{ini:$("cIni").value||"08:00",fim:$("cFim").value||"19:00",passo:+$("cPasso").value||30});salvar();b.textContent="Salvo ✓"}
+  else if(a==="salvarCfg"){const ai=$("cAlI").value,af=$("cAlF").value;
+    if((ai||af)&&!(ai&&af&&min(af)>min(ai))){b.textContent="Confira o intervalo";return}
+    Object.assign(S.cfg,{ini:$("cIni").value||"08:00",fim:$("cFim").value||"19:00",passo:+$("cPasso").value||30});
+    if(ai&&af)S.cfg.almoco={i:ai,f:af};else delete S.cfg.almoco;salvar();desenhar();b.textContent="Salvo ✓"}
+  else if(a==="salvarPres"){S.cfg.presente=$("cPres").value.trim();salvar();b.textContent="Salvo ✓"}
+  else if(a==="bloqNovo")folhaBloq();
+  else if(a==="bloqSalvar"){const key=k(ano,mes,dSel),todo=$("bqDia").checked,i=$("bqI").value,f=$("bqF").value,m=$("bqM").value.trim();
+    if(!todo&&!(i&&f&&min(f)>min(i))){$("bqAviso").textContent="Escolha o começo e o fim do bloqueio.";return}
+    const o=todo?{id:uid(),dia:1,m}:{id:uid(),i,f,m};if(!m)delete o.m;
+    (S.bloq[key]=S.bloq[key]||[]).push(o);salvar();desenhar();folhaDia(dSel)}
+  else if(a==="desbloq"){const key=b.dataset.k;S.bloq[key]=blDe(key).filter(z=>z.id!==id);if(!S.bloq[key].length)delete S.bloq[key];salvar();desenhar();folhaDia(dSel)}
+  else if(a==="sumAvisou"||a==="anivAvisou"){const c=S.cli.find(z=>z.id===id);if(c){if(a==="sumAvisou")c.avSum=hojeK();else c.avAniv=String(hoje.getFullYear());salvar();setTimeout(()=>{desenhar()},400)}}
   else if(a==="copiar"){const t=$("bkOut");t.select();
     (navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>b.textContent="Copiado ✓",()=>{try{document.execCommand("copy");b.textContent="Copiado ✓"}catch(err){b.textContent="Selecione e copie"}})}
   else if(a==="restaurar")restaurarDe($("bkIn").value,"bkAviso");
@@ -925,20 +1018,22 @@ document.addEventListener("click",e=>{
   else if(a==="cliEd")folhaCli(id);
   else if(a==="cliSalvar"){const nome=$("ciNome").value.trim(),tel=$("ciTel").value.trim(),obs=$("ciObs").value.trim();
     if(!nome){$("ciAviso").textContent="Escreva o nome da cliente.";return}
+    const nt=$("ciNasc").value.trim(),nm=nt.match(/^(\d{1,2})\s*[\/\-. ]\s*(\d{1,2})$/);let nasc="";
+    if(nt){if(!nm||+nm[1]<1||+nm[1]>31||+nm[2]<1||+nm[2]>12){$("ciAviso").textContent="Escreva o aniversário como dia/mês, por exemplo 15/03.";return}nasc=pad(+nm[2])+"-"+pad(+nm[1])}
     const outra=achaCli(nome);if(outra&&outra.id!==F.id){$("ciAviso").textContent="Já existe uma cliente com esse nome.";return}
     if(F.id){const c=S.cli.find(x=>x.id===F.id);
       if(!mesmo(c.nome,nome))for(const d in S.ag)S.ag[d].forEach(x=>{if(mesmo(x.cli,c.nome))x.cli=nome});
-      lerPlanoCli();Object.assign(c,{nome,tel,obs,plano:F.plano});delete c.ex}
-    else{lerPlanoCli();S.cli.push({id:uid(),nome,tel,obs,plano:F.plano})}
+      lerPlanoCli();Object.assign(c,{nome,tel,obs,plano:F.plano});if(nasc)c.nasc=nasc;else delete c.nasc;delete c.ex}
+    else{lerPlanoCli();const nc={id:uid(),nome,tel,obs,plano:F.plano};if(nasc)nc.nasc=nasc;S.cli.push(nc)}
     salvar();desenhar();folhaClientes()}
   else if(a==="cliDel"){if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Toque de novo para excluir";return}
     S.cli=S.cli.filter(c=>c.id!==F.id);salvar();desenhar();folhaClientes()}
 });
 document.addEventListener("input",e=>{
-  if(e.target.id==="fH"&&F){F.h=e.target.value;if($("fRepH"))$("fRepH").textContent=F.h||"(escolha o horário)";$("fAviso").textContent=F.h&&conflito(F.h)?"Atenção: esse horário bate com outro atendimento.":"";
+  if(e.target.id==="fH"&&F){F.h=e.target.value;if($("fRepH"))$("fRepH").textContent=F.h||"(escolha o horário)";$("fAviso").textContent=F.h&&conflito(F.h)?"Atenção: esse horário bate com outro atendimento ou bloqueio.":"";
     document.querySelectorAll(".slot").forEach(s=>s.classList.toggle("sel",s.dataset.h===F.h))}
   if(e.target.id==="fCli"){const c=achaCli(e.target.value);
-    $("fCliObs").textContent=c&&c.obs?"Obs. da cliente: "+c.obs:"";if(c&&c.tel&&!$("fTel").value)$("fTel").value=c.tel;
+    $("fCliObs").textContent=[c&&c.obs?"Obs. da cliente: "+c.obs:"",c?txtFaltas(faltasDe(c.nome)):""].filter(Boolean).join(" · ");if(c&&c.tel&&!$("fTel").value)$("fTel").value=c.tel;
     if((c?.id||"")!==F._cid){lerForm();F._cid=c?.id||"";if(F._tipo==="pac"){F.pl=[];}else if(F._tipo==="av"){F.pl=[]}desenharForm();$("fVal").value=F.val}
     else if(!!F.cli!==!!e.target.value.trim()){lerForm();desenharForm()}}
   if(e.target.id==="cBusca"){busca=e.target.value;listarCli()}
@@ -949,6 +1044,8 @@ document.addEventListener("input",e=>{
   if(e.target.id==="fData"&&F&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){lerForm();F._d=e.target.value;desenharForm()}
 });
 document.addEventListener("change",e=>{
+  if(e.target.id==="bqDia")$("bqHoras").hidden=e.target.checked;
+  if(e.target.id==="sumDias"){S.cfg.sumDias=+e.target.value||30;salvar();listarCli()}
   if(e.target.classList&&(e.target.classList.contains("mD")||e.target.classList.contains("mS"))&&MT){
     const j=+e.target.dataset.j,antes=MT.rows[j].d;lerMontar();
     if(j===0&&e.target.classList.contains("mD")&&antes&&MT.rows[0].d){const dl=difD(MT.rows[0].d,antes);
@@ -1134,20 +1231,30 @@ migra3();
 // ponte com a agenda online (online.js)
 window.agendaAPI={
   dadosPublicos(){const dias=+S.cfg.diasOnline||14,hk=hojeK(),oc={};
-    for(let i=0;i<=dias;i++){const d=addD(hk,i),l=(S.ag[d]||[]).filter(x=>x.st!=="f").map(x=>({i:min(x.h),f:min(x.h)+durAg(x)})).sort((a,b)=>a.i-b.i);if(l.length)oc[d]=l}
+    const folgas=[];
+    for(let i=0;i<=dias;i++){const d=addD(hk,i);if(diaBloq(d)){folgas.push(d);continue}
+      const l=(S.ag[d]||[]).filter(x=>x.st!=="f").map(x=>({i:min(x.h),f:min(x.h)+durAg(x)})).concat(bloqDia(d).map(([i,f])=>({i,f}))).sort((a,b)=>a.i-b.i);if(l.length)oc[d]=l}
     return {nome:nomeSalao(),whats:String(S.cfg.whats||"").replace(/\D/g,""),aceita:S.cfg.online!==false,dias,fechado:S.cfg.fechado||[0],
       ini:S.cfg.ini,fim:S.cfg.fim,passo:+S.cfg.passo||30,
       serv:S.serv.filter(s=>s.online!==false).map(s=>({id:s.id,nome:s.nome,preco:+s.preco||0,dur:+s.dur||30,cor:hx(s.cor)})),
-      ocupado:oc,aviso:S.cfg.avisoOn&&S.cfg.aviso?S.cfg.aviso:"",atualizado:Date.now()}},
+      ocupado:oc,folgas,prazo:S.cfg.prazo===undefined?12:+S.cfg.prazo,aviso:S.cfg.avisoOn&&S.cfg.aviso?S.cfg.aviso:"",atualizado:Date.now()}},
   cfg:()=>S.cfg,
   copia:()=>JSON.stringify(S),
   resumo:t=>{try{const n=typeof t==="string"?JSON.parse(t):S;return {hor:nHor(n),cli:(n.cli||[]).length}}catch(e){return {hor:0,cli:0}}},
   restaurar:t=>restaurarDe(t,"nvCpAviso"),
   setCfg(o){Object.assign(S.cfg,o);salvar();desenhar()},
-  livre(d,h,dur){const s=min(h),e=s+(+dur||30);return !(S.ag[d]||[]).some(x=>x.st!=="f"&&s<min(x.h)+durAg(x)&&e>min(x.h))},
+  livre(d,h,dur){const s=min(h),e=s+(+dur||30);return !(S.ag[d]||[]).some(x=>x.st!=="f"&&s<min(x.h)+durAg(x)&&e>min(x.h))&&!bloqDia(d).some(([a,b])=>s<b&&e>a)},
+  faltas(nome,tel){const t=String(tel||"").replace(/\D/g,"").slice(-8);
+    const c=achaCli(nome)||(t.length===8?S.cli.find(z=>String(z.tel||"").replace(/\D/g,"").slice(-8)===t):null);return c?faltasDe(c.nome):0},
+  // cancela o horário que veio de um pedido online (confere o código); devolve o horário apagado
+  cancelarPedido(pid,cod){for(const d in S.ag){const x=S.ag[d].find(z=>z.pid===pid);if(!x)continue;
+      if(!cod||x.cod!==cod)return null;
+      S.ag[d]=S.ag[d].filter(z=>z!==x);if(!S.ag[d].length)delete S.ag[d];salvar();desenhar();
+      return {d,h:x.h,cli:x.cli,tel:x.tel||achaCli(x.cli)?.tel||"",svNome:nomeAg(x)}}return null},
   aceitar(p){const s=S.serv.find(z=>z.id===p.sv)||S.serv.find(z=>mesmo(z.nome,p.svNome));
-    (S.ag[p.d]=S.ag[p.d]||[]).push({id:uid(),h:p.h,cli:p.nome,tel:p.tel||"",sv:s?s.id:S.serv[0].id,val:s?+s.preco||0:0,st:"a",
-      obs:"Pedido online"+(p.obs?": "+p.obs:""),cf:1});
+    const x={id:uid(),h:p.h,cli:p.nome,tel:p.tel||"",sv:s?s.id:S.serv[0].id,val:s?+s.preco||0:0,st:"a",
+      obs:"Pedido online"+(p.obs?": "+p.obs:""),cf:1,pid:p.id};if(p.cod)x.cod=p.cod;
+    (S.ag[p.d]=S.ag[p.d]||[]).push(x);
     guardaCli(p.nome,p.tel);salvar();desenhar()},
   dia(key){const dt=new Date(key+"T12:00");return `${SEM[dt.getDay()]} ${key.slice(8,10)}/${key.slice(5,7)}`},
   nomeSalao,brl,esc,
