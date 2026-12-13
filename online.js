@@ -112,6 +112,21 @@ function desenharAjustes() {
     <div class="acoes"><button class="btn" data-nv="copiar">Copiar link</button>
       <a class="btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(conv)}" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
     <p class="vazio" style="margin-top:6px">Coloque esse link no seu status ou na sua bio. As clientes só veem os horários livres, nunca o nome das outras clientes.</p>
+    <h3 class="sec">Aviso de novo pedido no celular</h3>
+    <p class="vazio">Chega uma notificação no seu celular quando uma cliente pede horário, mesmo com este app fechado. Usa o app gratuito <b>ntfy</b>.</p>
+    <label class="chk"><input type="checkbox" id="nvAvisoOn"${c.avisoOn ? " checked" : ""}> Receber aviso de novo pedido</label>
+    <div id="nvAvisoBox"${c.avisoOn ? "" : " hidden"}>
+      <ol class="vazio" style="margin:8px 0 0 18px;padding:0;line-height:1.5">
+        <li>Instale o app <b>ntfy</b> na Play Store e abra.</li>
+        <li>Toque no <b>+</b> e cole o nome do canal abaixo. Deixe o servidor como está e toque em <b>Inscrever</b>.</li>
+        <li>Volte aqui e toque em <b>Mandar aviso de teste</b>.</li>
+      </ol>
+      <label for="nvCanal">Nome do canal (não mostre para ninguém)</label><input id="nvCanal" readonly value="${esc(c.aviso || "")}">
+      <div class="acoes"><button class="btn" data-nv="copiarCanal">Copiar canal</button>
+        <a class="btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Baixar o ntfy</a></div>
+      <div class="acoes"><button class="btn" data-nv="testeAviso">Mandar aviso de teste</button></div>
+      <p class="vazio" id="nvAvisoSt"></p>
+    </div>
     <h3 class="sec">Cópia na nuvem</h3>
     <p class="vazio">O app guarda sozinho uma cópia de tudo (agenda, clientes, ganhos e planos) na sua conta, sempre que algo muda. Se trocar ou perder o celular, é só entrar com o mesmo e-mail e restaurar.</p>
     <p class="vazio" id="nvCp" style="margin-top:6px"></p>
@@ -150,10 +165,28 @@ document.addEventListener("click", async e => {
   } else if (a === "manterAparelho") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo: a cópia da nuvem será substituída"; return; }
     b.disabled = true; await guardarCopia(true);
+  } else if (a === "copiarCanal") {
+    const i = $("nvCanal"); i.select();
+    try { await navigator.clipboard.writeText(i.value); b.textContent = "Copiado ✓"; } catch (err) { try { document.execCommand("copy"); b.textContent = "Copiado ✓"; } catch (e2) { b.textContent = "Selecione e copie"; } }
+  } else if (a === "testeAviso") {
+    const st = $("nvAvisoSt"); st.textContent = "Mandando…";
+    try {
+      const r = await fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({ topic: A.cfg().aviso, title: "Teste da agenda",
+        message: "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", tags: ["nail_care"], priority: 4,
+        click: location.href.split(/[?#]/)[0] }) });
+      st.textContent = r.ok ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy." : "Não consegui mandar o aviso agora. Tente de novo.";
+    } catch (e) { st.textContent = "Não consegui mandar o aviso. Confira a internet."; }
   } else if (a === "sair") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para sair"; return; }
     await nuvem.sair();
   }
+});
+
+document.addEventListener("change", e => {
+  if (e.target.id !== "nvAvisoOn") return;
+  const on = e.target.checked, c = A.cfg();
+  const canal = c.aviso || ("agenda-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""));
+  A.setCfg({ avisoOn: on, aviso: canal }); $("nvCanal").value = canal; $("nvAvisoBox").hidden = !on; clearTimeout(timer); publicar();
 });
 
 // ---------- pedidos das clientes ----------

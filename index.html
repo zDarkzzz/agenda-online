@@ -1138,7 +1138,7 @@ window.agendaAPI={
     return {nome:nomeSalao(),whats:String(S.cfg.whats||"").replace(/\D/g,""),aceita:S.cfg.online!==false,dias,fechado:S.cfg.fechado||[0],
       ini:S.cfg.ini,fim:S.cfg.fim,passo:+S.cfg.passo||30,
       serv:S.serv.filter(s=>s.online!==false).map(s=>({id:s.id,nome:s.nome,preco:+s.preco||0,dur:+s.dur||30,cor:hx(s.cor)})),
-      ocupado:oc,atualizado:Date.now()}},
+      ocupado:oc,aviso:S.cfg.avisoOn&&S.cfg.aviso?S.cfg.aviso:"",atualizado:Date.now()}},
   cfg:()=>S.cfg,
   copia:()=>JSON.stringify(S),
   resumo:t=>{try{const n=typeof t==="string"?JSON.parse(t):S;return {hor:nHor(n),cli:(n.cli||[]).length}}catch(e){return {hor:0,cli:0}}},

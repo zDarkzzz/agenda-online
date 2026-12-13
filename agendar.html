@@ -70,6 +70,16 @@ const uid = new URLSearchParams(location.search).get("s");
 let P = null, sv = null, dia = null, hora = null, reservas = [], avisoOcupado = "";
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
+// notificação no celular da dona (app ntfy). Sem o nome da cliente, só serviço, dia e hora.
+function avisarDona(msg) {
+  const t = P && P.aviso; if (!t || !/^[-_A-Za-z0-9]{8,64}$/.test(t)) return;
+  const app = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "") + "index.html";
+  try {
+    fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({
+      topic: t, title: "Novo pedido de agendamento", message: msg + ". Abra o app para aceitar ou recusar.",
+      tags: ["nail_care"], priority: 4, click: app }) }).catch(() => {});
+  } catch (e) {}
+}
 const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
 
 function aviso(titulo, texto) {
@@ -139,6 +149,7 @@ document.addEventListener("click", async e => {
     try {
       await nuvem.criarPedido(uid, { nome, tel, sv: sv.id, svNome: sv.nome, d: dia, h: hora, dur: sv.dur, obs });
       localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
+      avisarDona(`${sv.nome} · ${nomeDia(dia)} às ${hora}`);
       const w = zap(P.whats, `Olá! Aqui é ${nome}. Acabei de pedir um horário pelo link: ${sv.nome}, ${nomeDia(dia)} às ${hora}.`);
       $("sub").textContent = "Pedido enviado";
       $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>Pedido enviado!</h2>
