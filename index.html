@@ -763,8 +763,7 @@ function listarCli(){
 const primeiro=n=>String(n||"").trim().split(/\s+/)[0];
 const linkAg=()=>{try{return window.linkAgendamento?window.linkAgendamento():""}catch(e){return ""}};
 const nascTxt=c=>c&&/^\d{2}-\d{2}$/.test(c.nasc||"")?c.nasc.slice(3)+"/"+c.nasc.slice(0,2):"";
-function msgAniv(c){const pr=String(S.cfg.presente||"").trim();
-  return `Feliz aniversário, ${primeiro(c.nome)}! 🎉${apres()} Desejo um dia lindo e um ano cheio de coisas boas.${pr?" E tem presente: "+pr+".":""}${linkAg()?" Para marcar: "+linkAg():""}`}
+function msgAniv(c){return `Feliz aniversário, ${primeiro(c.nome)}! 🎉${apres()} Desejo um dia lindo e um ano cheio de coisas boas.`}
 function msgSumida(c){return `Oi, ${primeiro(c.nome)}! Tudo bem?${apres()} Faz um tempinho que você não vem e estou com saudade 💅 Que tal marcar um horário?${linkAg()?" Escolha o dia aqui: "+linkAg():""}`}
 // aniversariantes de hoje até daqui a 7 dias
 function anivProximos(){const l=[];for(let i=0;i<=7;i++){const key=addD(hojeK(),i),md=key.slice(5);
@@ -871,10 +870,6 @@ function folhaAjustes(){
    <div class="linha"><div><label for="cAlI">De</label><input id="cAlI" type="time" value="${esc((S.cfg.almoco||{}).i||"")}"></div>
    <div><label for="cAlF">Até</label><input id="cAlF" type="time" value="${esc((S.cfg.almoco||{}).f||"")}"></div></div>
    <div class="acoes"><button class="btn pri" data-act="salvarCfg">Salvar horário</button></div>
-   <h3 class="sec">Presente de aniversário</h3>
-   <p class="vazio">Vai junto na mensagem de feliz aniversário (opcional).</p>
-   <label for="cPres">Presente</label><input id="cPres" maxlength="100" value="${esc(S.cfg.presente||"")}" placeholder="Ex.: 10% de desconto no seu próximo horário deste mês">
-   <div class="acoes"><button class="btn pri" data-act="salvarPres">Salvar presente</button></div>
    <h3 class="sec">Cópias automáticas</h3>
    <p class="vazio">O app guarda sozinho, todo dia, uma cópia da agenda dentro do próprio aparelho (últimos 7 dias). Serve para voltar atrás se algo for apagado sem querer.</p>
    <div style="margin-top:8px">${LS.get(COP,[]).map((c,i)=>{const s=JSON.parse(c.s);return `<div class="copia"><div><b>${c.d.slice(8,10)}/${c.d.slice(5,7)} às ${new Date(c.t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</b><br><span>${nHor(s)} horários · ${(s.cli||[]).length} clientes${c.m?" · "+esc(c.m):""}</span></div>
@@ -997,7 +992,6 @@ document.addEventListener("click",e=>{
     if((ai||af)&&!(ai&&af&&min(af)>min(ai))){b.textContent="Confira o intervalo";return}
     Object.assign(S.cfg,{ini:$("cIni").value||"08:00",fim:$("cFim").value||"19:00",passo:+$("cPasso").value||30});
     if(ai&&af)S.cfg.almoco={i:ai,f:af};else delete S.cfg.almoco;salvar();desenhar();b.textContent="Salvo ✓"}
-  else if(a==="salvarPres"){S.cfg.presente=$("cPres").value.trim();salvar();b.textContent="Salvo ✓"}
   else if(a==="bloqNovo")folhaBloq();
   else if(a==="bloqSalvar"){const key=k(ano,mes,dSel),todo=$("bqDia").checked,i=$("bqI").value,f=$("bqF").value,m=$("bqM").value.trim();
     if(!todo&&!(i&&f&&min(f)>min(i))){$("bqAviso").textContent="Escolha o começo e o fim do bloqueio.";return}
