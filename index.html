@@ -1140,6 +1140,9 @@ window.agendaAPI={
       serv:S.serv.filter(s=>s.online!==false).map(s=>({id:s.id,nome:s.nome,preco:+s.preco||0,dur:+s.dur||30,cor:hx(s.cor)})),
       ocupado:oc,atualizado:Date.now()}},
   cfg:()=>S.cfg,
+  copia:()=>JSON.stringify(S),
+  resumo:t=>{try{const n=typeof t==="string"?JSON.parse(t):S;return {hor:nHor(n),cli:(n.cli||[]).length}}catch(e){return {hor:0,cli:0}}},
+  restaurar:t=>restaurarDe(t,"nvCpAviso"),
   setCfg(o){Object.assign(S.cfg,o);salvar();desenhar()},
   livre(d,h,dur){const s=min(h),e=s+(+dur||30);return !(S.ag[d]||[]).some(x=>x.st!=="f"&&s<min(x.h)+durAg(x)&&e>min(x.h))},
   aceitar(p){const s=S.serv.find(z=>z.id===p.sv)||S.serv.find(z=>mesmo(z.nome,p.svNome));

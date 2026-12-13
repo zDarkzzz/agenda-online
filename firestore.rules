@@ -3,6 +3,7 @@ rules_version = '2';
 // - Qualquer pessoa com o link pode ver os horários ocupados e os serviços do salão (nunca nomes de clientes).
 // - Só a dona da conta pode mudar esses dados e ler os pedidos.
 // - Qualquer pessoa pode mandar um pedido, só com os campos certos e sempre como "novo".
+// - A cópia de segurança fica em "privado": só a dona vê.
 // - Cada horário pedido ganha uma reserva, que só pode ser criada uma vez: dois pedidos no mesmo horário não passam.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -23,6 +24,11 @@ service cloud.firestore {
           && request.resource.data.dur is int && request.resource.data.dur > 0 && request.resource.data.dur <= 600
           && (!('obs' in request.resource.data) || (request.resource.data.obs is string && request.resource.data.obs.size() <= 150));
         allow read, update, delete: if request.auth != null && request.auth.uid == dona;
+      }
+
+      // cópia de segurança completa: só a dona lê e grava
+      match /privado/{doc} {
+        allow read, write: if request.auth != null && request.auth.uid == dona;
       }
 
       // horários já pedidos: qualquer um vê (só dia, hora e duração) e cria uma vez; só a dona apaga

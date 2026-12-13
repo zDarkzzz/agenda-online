@@ -59,6 +59,22 @@ async function criarFirebase() {
       catch (e) { if ((await F.getDoc(rRef).catch(() => null))?.exists()) throw { code: "ocupado" }; throw e; }
       return { id: pRef.id };
     },
+    // cópia de segurança completa, só a dona lê e grava (em partes, porque cada documento tem limite de tamanho)
+    salvarCopia: async (uid, texto) => {
+      const P = 700000, partes = [];
+      for (let i = 0; i < texto.length || !partes.length; i += P) partes.push(texto.slice(i, i + P));
+      const b = F.writeBatch(db);
+      partes.forEach((s, i) => b.set(F.doc(db, "saloes", uid, "privado", "copia_" + i), { s }));
+      b.set(F.doc(db, "saloes", uid, "privado", "copia"), { partes: partes.length, t: Date.now() });
+      await b.commit();
+    },
+    lerCopia: async uid => {
+      const m = await F.getDoc(F.doc(db, "saloes", uid, "privado", "copia"));
+      if (!m.exists()) return null;
+      const { partes, t } = m.data();
+      const ps = await Promise.all(Array.from({ length: partes }, (_, i) => F.getDoc(F.doc(db, "saloes", uid, "privado", "copia_" + i))));
+      return { texto: ps.map(x => (x.exists() ? x.data().s : "")).join(""), t };
+    },
     apagarReserva: (uid, d, h) => F.deleteDoc(F.doc(db, "saloes", uid, "reservas", `${d}_${h}`)).catch(() => {})
   };
 }
@@ -99,6 +115,8 @@ function criarSimulacao() {
       ouvintes.push(f); f(); },
     atualizarPedido: (uid, id, campos) => { const d = db(); Object.assign(d.saloes[uid].pedidos[id], campos); gravar(d); avisar(); return Promise.resolve(); },
     lerReservas: (uid, desde) => Promise.resolve(Object.values(((db().saloes[uid] || {}).reservas) || {}).filter(r => r.d >= desde)),
+    salvarCopia: (uid, texto) => { const d = db(); d.saloes[uid] = d.saloes[uid] || { pedidos: {} }; d.saloes[uid].copia = { texto, t: Date.now() }; gravar(d); return Promise.resolve(); },
+    lerCopia: uid => Promise.resolve((db().saloes[uid] || {}).copia || null),
     apagarReserva: (uid, dd, hh) => { const d = db(); if (d.saloes[uid] && d.saloes[uid].reservas) delete d.saloes[uid].reservas[`${dd}_${hh}`]; gravar(d); return Promise.resolve(); },
     criarPedido: (uid, p) => { const d = db(); if (!d.saloes[uid]) return erro("permission-denied");
       d.saloes[uid].reservas = d.saloes[uid].reservas || {};

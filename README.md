@@ -25,7 +25,9 @@ Depois disso, abra o app, vá em **Ajustes → Agenda online**, toque em **Criar
 - Os **pedidos** das clientes (nome, WhatsApp, serviço, dia e horário). Só a dona da conta consegue ler.
 - As **reservas** dos horários já pedidos (só dia, hora e duração). Elas impedem que duas clientes peçam o mesmo horário e somem quando a dona aceita ou recusa o pedido.
 
-O resto da agenda (clientes, pagamentos, pacotes, despesas) continua guardado só no celular, como antes.
+- A **cópia na nuvem**: uma cópia completa da agenda (clientes, pagamentos, pacotes, despesas), guardada sozinha a cada mudança. Só a dona da conta consegue ler. Serve para trocar de celular ou recuperar tudo se perder o aparelho.
+
+Um aparelho nunca apaga uma cópia da nuvem que ele não conhece: num celular novo, o app pergunta se é para restaurar a cópia ou manter o que está no aparelho.
 
 ## Para testar sem o Firebase
 

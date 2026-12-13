@@ -5,6 +5,7 @@ const A = window.agendaAPI;
 const $ = id => document.getElementById(id);
 const esc = A.esc;
 const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+let pendente = false, copiaNuvem = null, copiaErro = "", copiaPronta = false, timerCp = null;
 let user = null, pedidos = [], feitos = [], ultPub = null, erroPub = "", timer = null, aviso = "";
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
@@ -22,7 +23,51 @@ async function publicar() {
   catch (e) { erroPub = msgErro(e); }
   mostrarStatus(); desenharPedidos();
 }
-window.aoSalvarAgenda = () => { if (!user) return; clearTimeout(timer); timer = setTimeout(publicar, 1500); };
+window.aoSalvarAgenda = () => {
+  if (!user) return; clearTimeout(timer); timer = setTimeout(publicar, 1500);
+  clearTimeout(timerCp); timerCp = setTimeout(guardarCopia, 5000); pendente = true;
+};
+
+// ---------- cópia de segurança automática na nuvem ----------
+const hora = t => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às");
+// marca qual cópia da nuvem este aparelho já conhece (guardou ou restaurou)
+const MARCA = "agenda-online-nuvem-copia";
+const marca = () => { try { const m = JSON.parse(localStorage.getItem(MARCA)); return m && user && m.uid === user.uid ? m.t : 0; } catch (e) { return 0; } };
+const marcar = t => { try { localStorage.setItem(MARCA, JSON.stringify({ uid: user.uid, t })); } catch (e) {} };
+// a cópia da nuvem veio de outro aparelho (ou de antes deste aparelho entrar): não pode ser apagada sem a dona escolher
+const conflito = () => !!(copiaNuvem && copiaNuvem.t && copiaNuvem.t !== marca());
+async function guardarCopia(forcar) {
+  if (!user || !nuvem.salvarCopia || !copiaPronta) return;
+  if (conflito() && !forcar) { mostrarCopia(); return; }
+  try {
+    const texto = A.copia(), t = Date.now();
+    await nuvem.salvarCopia(user.uid, texto);
+    copiaNuvem = { t, texto, ...A.resumo(texto) }; marcar(t); copiaErro = ""; pendente = false;
+  } catch (e) { copiaErro = msgErro(e); }
+  mostrarCopia();
+}
+// ao sair do app ou trocar de tela do celular, guarda o que ainda não foi para a nuvem
+document.addEventListener("visibilitychange", () => { if (document.hidden && pendente) { clearTimeout(timerCp); guardarCopia(); } });
+async function iniciarCopia() {
+  copiaPronta = false; copiaNuvem = null; copiaErro = "";
+  if (!nuvem.lerCopia) return;
+  try { const c = await nuvem.lerCopia(user.uid); if (c) copiaNuvem = { t: c.t, texto: c.texto, ...A.resumo(c.texto) }; copiaPronta = true; }
+  catch (e) { copiaErro = msgErro(e); }
+  mostrarCopia(); guardarCopia();
+}
+function mostrarCopia() {
+  const el = $("nvCp"); if (!el) return;
+  const c = conflito();
+  el.innerHTML = copiaErro ? `<span style="color:#b3261e">Não consegui guardar a cópia na nuvem (${esc(copiaErro)}).</span>`
+    : !copiaNuvem ? (copiaPronta ? "Guardando a primeira cópia…" : "Conferindo a cópia na nuvem…")
+    : c ? `<b>Encontrei uma cópia na nuvem de ${hora(copiaNuvem.t)}</b> (${copiaNuvem.hor} horários · ${copiaNuvem.cli} clientes), feita em outro aparelho ou antes. `
+        + `Enquanto você não escolher, ela fica guardada e a cópia automática fica pausada.<br>• <b>Restaurar da nuvem</b>: troca o que está neste aparelho por essa cópia.<br>• <b>Manter este aparelho</b>: guarda o que está aqui no lugar dela.`
+    : `Última cópia na nuvem: <b>${hora(copiaNuvem.t)}</b> · ${copiaNuvem.hor} horários · ${copiaNuvem.cli} clientes. Ela é atualizada sozinha.`;
+  el.style.color = "";
+  const bt = $("nvCpBt"), mt = $("nvCpManter");
+  if (bt) bt.hidden = !copiaNuvem;
+  if (mt) mt.hidden = !c;
+}
 function mostrarStatus() {
   const el = $("nvSt"); if (!el) return;
   el.textContent = erroPub || (ultPub ? `Horários publicados às ${ultPub.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.` : "");
@@ -67,8 +112,14 @@ function desenharAjustes() {
     <div class="acoes"><button class="btn" data-nv="copiar">Copiar link</button>
       <a class="btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(conv)}" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
     <p class="vazio" style="margin-top:6px">Coloque esse link no seu status ou na sua bio. As clientes só veem os horários livres, nunca o nome das outras clientes.</p>
+    <h3 class="sec">Cópia na nuvem</h3>
+    <p class="vazio">O app guarda sozinho uma cópia de tudo (agenda, clientes, ganhos e planos) na sua conta, sempre que algo muda. Se trocar ou perder o celular, é só entrar com o mesmo e-mail e restaurar.</p>
+    <p class="vazio" id="nvCp" style="margin-top:6px"></p>
+    <div class="acoes"><button class="btn" id="nvCpBt" data-nv="restaurarNuvem" hidden>Restaurar da nuvem</button>
+      <button class="btn" id="nvCpManter" data-nv="manterAparelho" hidden>Manter este aparelho</button></div>
+    <p class="vazio" id="nvCpAviso"></p>
     <button class="btn" data-nv="sair" style="margin-top:12px">Sair da conta</button>`;
-  mostrarStatus();
+  mostrarStatus(); mostrarCopia();
 }
 
 document.addEventListener("click", async e => {
@@ -92,6 +143,13 @@ document.addEventListener("click", async e => {
   } else if (a === "copiar") {
     const i = $("nvLink"); i.select();
     try { await navigator.clipboard.writeText(i.value); b.textContent = "Copiado ✓"; } catch (err) { try { document.execCommand("copy"); b.textContent = "Copiado ✓"; } catch (e2) { b.textContent = "Selecione e copie"; } }
+  } else if (a === "restaurarNuvem") {
+    if (!copiaNuvem) return;
+    if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = `Toque de novo para trocar pela cópia de ${hora(copiaNuvem.t)}`; return; }
+    if (A.restaurar(copiaNuvem.texto)) { marcar(copiaNuvem.t); clearTimeout(timerCp); desenharAjustes(); const n = $("nvCpAviso"); if (n) n.textContent = "Agenda restaurada da nuvem ✓"; }
+  } else if (a === "manterAparelho") {
+    if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo: a cópia da nuvem será substituída"; return; }
+    b.disabled = true; await guardarCopia(true);
   } else if (a === "sair") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para sair"; return; }
     await nuvem.sair();
@@ -166,7 +224,7 @@ if (configurado) {
     pararPedidos = null;
     if (u) {
       pararPedidos = nuvem.ouvirPedidos(u.uid, (l, err) => { if (l) { pedidos = l; desenharPedidos(); } });
-      publicar();
+      publicar(); iniciarCopia();
     }
     desenharPedidos(); desenharAjustes();
   });
