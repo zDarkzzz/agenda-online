@@ -54,6 +54,8 @@ function desenharAjustes() {
     <label class="chk"><input type="checkbox" id="nvOnline"${c.online !== false ? " checked" : ""}> Receber agendamentos pelo link</label>
     <label for="nvWhats">Seu WhatsApp (as clientes falam com você por ele)</label><input id="nvWhats" inputmode="tel" value="${esc(c.whats || "")}" placeholder="18 99999-9999">
     <label for="nvEnd">Endereço do salão (vai junto na mensagem quando você aceitar um pedido)</label><textarea id="nvEnd" placeholder="Rua, número, bairro, cidade e um ponto de referência">${esc(c.endereco || "")}</textarea>
+    <label for="nvMapa">Link da localização (opcional)</label><input id="nvMapa" inputmode="url" value="${esc(c.mapa || "")}" placeholder="Cole aqui o link do Google Maps">
+    <p class="vazio" style="margin-top:6px">No Google Maps, abra o seu salão, toque em Compartilhar e copie o link. Se deixar vazio, o app cria o link pelo endereço.</p>
     <label>Dias em que você atende</label>
     <div class="dias">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" class="nvDia" value="${d}"${fech.includes(d) ? "" : " checked"}> ${SEMANA[d]}</label>`).join("")}</div>
     <label for="nvAdiante">As clientes podem marcar até</label>
@@ -85,7 +87,7 @@ document.addEventListener("click", async e => {
     try { await nuvem.recuperarSenha(em); msg("Mandamos um e-mail para você criar uma senha nova."); } catch (err) { msg(msgErro(err)); }
   } else if (a === "salvar") {
     const fechado = [0, 1, 2, 3, 4, 5, 6].filter(d => !document.querySelector(`.nvDia[value="${d}"]`).checked);
-    A.setCfg({ whats: $("nvWhats").value.trim(), endereco: $("nvEnd").value.trim(), fechado, diasOnline: +$("nvAdiante").value, online: $("nvOnline").checked });
+    A.setCfg({ whats: $("nvWhats").value.trim(), endereco: $("nvEnd").value.trim(), mapa: $("nvMapa").value.trim(), fechado, diasOnline: +$("nvAdiante").value, online: $("nvOnline").checked });
     clearTimeout(timer); await publicar(); b.textContent = "Salvo ✓"; setTimeout(() => { b.textContent = "Salvar e publicar"; }, 2000);
   } else if (a === "copiar") {
     const i = $("nvLink"); i.select();
@@ -98,9 +100,15 @@ document.addEventListener("click", async e => {
 
 // ---------- pedidos das clientes ----------
 function enderecoMsg() {
-  const e = String(A.cfg().endereco || "").trim();
-  return e ? `\n\n📍 Endereço: ${e}\nNo mapa: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e)}\n` : "";
+  const c = A.cfg(), url = /https?:\/\/\S+/i;
+  let e = String(c.endereco || "").trim(), m = String(c.mapa || "").trim();
+  const achou = e.match(url);            // link colado junto com o endereço
+  if (achou) { if (!m) m = achou[0]; e = e.replace(url, "").replace(/\s*Localiza[çc][ãa]o:?\s*$/i, "").trim(); }
+  if (!e && !m) return "";
+  if (!m) m = "https://maps.google.com/?q=" + encodeURIComponent(e);
+  return (e ? `\n\n📍 Endereço: ${e}` : "") + `\n\nLocalização: ${m}`;
 }
+
 function desenharPedidos() {
   const el = $("pedidosOnline"), n = pedidos.length, bd = $("agBadge");
   if (bd) { bd.hidden = !n; bd.textContent = n; }
