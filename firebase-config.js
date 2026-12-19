@@ -9,3 +9,7 @@ export default {
   messagingSenderId: "669784248962",
   appId: "1:669784248962:web:c3cd2a40712b76a2bd9a9b"
 };
+
+// Endereço do script do Google (Apps Script) que repassa os avisos para o ntfy.
+// O ntfy.sh não aceita mais avisos mandados direto das páginas, então eles passam por esse script.
+export const AVISO_URL = "";

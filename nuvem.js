@@ -1,6 +1,7 @@
 // Liga o app ao Firebase (agenda online).
 // Com "?teste" no endereço, usa uma simulação guardada no próprio navegador, para testar sem internet.
 import cfg from "./firebase-config.js";
+export { AVISO_URL } from "./firebase-config.js";
 
 const VERSAO = "10.12.2";
 const BASE = `https://www.gstatic.com/firebasejs/${VERSAO}`;

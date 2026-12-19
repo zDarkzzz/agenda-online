@@ -1,5 +1,5 @@
 // Agenda online da manicure: login, publicar os horários e receber os pedidos das clientes.
-import nuvem, { configurado, modoTeste, semConexao, msgErro } from "./nuvem.js";
+import nuvem, { configurado, modoTeste, semConexao, msgErro, AVISO_URL } from "./nuvem.js";
 
 const A = window.agendaAPI;
 const $ = id => document.getElementById(id);
@@ -179,9 +179,9 @@ document.addEventListener("click", async e => {
   } else if (a === "testeAviso") {
     const st = $("nvAvisoSt"); st.textContent = "Mandando…";
     const r = await mandarNtfy(A.cfg().aviso, "Teste da agenda", "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", 4, location.href.split(/[?#]/)[0]);
-    st.textContent = r === "ok" || r === "enviado" ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy."
-      : r === "erro" ? "O ntfy recusou o aviso agora. Espere um minuto e tente de novo."
-      : "Não consegui falar com o ntfy. Confira a internet ou se algum bloqueador de anúncios está ligado.";
+    st.textContent = r === "enviado" ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy."
+      : r === "sem-script" ? "O envio dos avisos ainda não está configurado no app."
+      : "Não consegui mandar o aviso. Confira a internet.";
   } else if (a === "sair") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para sair"; return; }
     await nuvem.sair();
@@ -195,21 +195,14 @@ document.addEventListener("change", e => {
   A.setCfg({ avisoOn: on, aviso: canal }); $("nvCanal").value = canal; $("nvAvisoBox").hidden = !on; clearTimeout(timer); publicar();
 });
 
-// manda a notificação pelo ntfy abrindo o endereço /publish de verdade (numa moldura escondida),
-// do mesmo jeito que abrir o link no navegador.
+// manda a notificação: o pedido vai para o script do Google, que repassa ao ntfy
+// (o ntfy.sh não aceita mais avisos mandados direto de páginas da internet).
 async function mandarNtfy(canal, titulo, msg, prio, click) {
-  const q = new URLSearchParams({ message: msg, title: titulo, tags: "nail_care", priority: String(prio || 4) });
+  if (!AVISO_URL) return "sem-script";
+  const q = new URLSearchParams({ canal, message: msg, title: titulo, priority: String(prio || 4) });
   if (click) q.set("click", click);
-  const url = "https://ntfy.sh/" + encodeURIComponent(canal) + "/publish?" + q.toString();
-  if (!navigator.onLine) return "sem-rede";
-  try {
-    const f = document.createElement("iframe");
-    f.style.cssText = "position:absolute;width:1px;height:1px;border:0;opacity:0;pointer-events:none;left:-9999px";
-    f.setAttribute("aria-hidden", "true"); f.tabIndex = -1; f.referrerPolicy = "no-referrer";
-    f.src = url; document.body.appendChild(f);
-    setTimeout(() => f.remove(), 15000);
-    return "enviado";
-  } catch (e) { return "sem-rede"; }
+  try { await fetch(AVISO_URL + "?" + q.toString(), { mode: "no-cors", cache: "no-store", credentials: "omit" }); return "enviado"; }
+  catch (e) { return "sem-rede"; }
 }
 
 // ---------- pedidos das clientes ----------
