@@ -121,20 +121,13 @@ function desenharAjustes() {
       <a class="btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(conv)}" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
     <p class="vazio" style="margin-top:6px">Coloque esse link no seu status ou na sua bio. As clientes só veem os horários livres, nunca o nome das outras clientes.</p>
     <h3 class="sec">Aviso de novo pedido no celular</h3>
-    <p class="vazio">Chega uma notificação no seu celular quando uma cliente pede horário, mesmo com este app fechado. Usa o app gratuito <b>ntfy</b>.</p>
-    <label class="chk"><input type="checkbox" id="nvAvisoOn"${c.avisoOn ? " checked" : ""}> Receber aviso de novo pedido</label>
+    <p class="vazio">Quando uma cliente pede, cancela ou remarca um horário, chega um e-mail para você, mesmo com este app fechado. Com o app do Gmail no celular, o aviso aparece como notificação.</p>
+    <label class="chk"><input type="checkbox" id="nvAvisoOn"${c.avisoOn ? " checked" : ""}> Receber aviso de novo pedido por e-mail</label>
     <div id="nvAvisoBox"${c.avisoOn ? "" : " hidden"}>
-      <ol class="vazio" style="margin:8px 0 0 18px;padding:0;line-height:1.5">
-        <li>Instale o app <b>ntfy</b> na Play Store e abra.</li>
-        <li>Toque no <b>+</b> e cole o nome do canal abaixo. Deixe o servidor como está e toque em <b>Inscrever</b>.</li>
-        <li>Volte aqui e toque em <b>Mandar aviso de teste</b>.</li>
-      </ol>
-      <label for="nvCanal">Nome do canal (não mostre para ninguém)</label><input id="nvCanal" readonly value="${esc(c.aviso || "")}">
-      <div class="acoes"><button class="btn" data-nv="copiarCanal">Copiar canal</button>
-        <a class="btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Baixar o ntfy</a></div>
+      <p class="vazio" style="margin-top:6px">Os avisos vão para <b>${esc(user.email || "")}</b>, o e-mail desta conta. Deixe as notificações do Gmail ligadas no celular.</p>
       <div class="acoes"><button class="btn" data-nv="testeAviso">Mandar aviso de teste</button></div>
-      <p class="vazio" id="nvAvisoSt"></p>
     </div>
+    <p class="vazio" id="nvAvisoSt"></p>
     <h3 class="sec">Cópia na nuvem</h3>
     <p class="vazio">O app guarda sozinho uma cópia de tudo (agenda, clientes, ganhos e planos) na sua conta, sempre que algo muda. Se trocar ou perder o celular, é só entrar com o mesmo e-mail e restaurar.</p>
     <p class="vazio" id="nvCp" style="margin-top:6px"></p>
@@ -178,32 +171,43 @@ document.addEventListener("click", async e => {
     try { await navigator.clipboard.writeText(i.value); b.textContent = "Copiado ✓"; } catch (err) { try { document.execCommand("copy"); b.textContent = "Copiado ✓"; } catch (e2) { b.textContent = "Selecione e copie"; } }
   } else if (a === "testeAviso") {
     const st = $("nvAvisoSt"); st.textContent = "Mandando…";
-    const r = await mandarNtfy(A.cfg().aviso, "Teste da agenda", "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", 4, location.href.split(/[?#]/)[0]);
-    st.textContent = r === "enviado" ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy."
+    const r = await mandarAviso(user.uid, "Teste da agenda", "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", location.href.split(/[?#]/)[0], true);
+    st.textContent = r === "ok" ? `Aviso mandado para ${user.email}. Confira o Gmail.`
+      : r === "salão sem aviso" ? "O aviso ainda não foi ligado. Desmarque e marque de novo a opção acima."
       : r === "sem-script" ? "O envio dos avisos ainda não está configurado no app."
-      : "Não consegui mandar o aviso. Confira a internet.";
+      : "Não consegui mandar o aviso agora (" + r + "). Tente de novo.";
   } else if (a === "sair") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para sair"; return; }
     await nuvem.sair();
   }
 });
 
-document.addEventListener("change", e => {
-  if (e.target.id !== "nvAvisoOn") return;
-  const on = e.target.checked, c = A.cfg();
-  const canal = c.aviso || ("agenda-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""));
-  A.setCfg({ avisoOn: on, aviso: canal }); $("nvCanal").value = canal; $("nvAvisoBox").hidden = !on; clearTimeout(timer); publicar();
+document.addEventListener("change", async e => {
+  if (e.target.id !== "nvAvisoOn" || !user) return;
+  const on = e.target.checked, st = $("nvAvisoSt");
+  $("nvAvisoBox").hidden = !on; st.textContent = on ? "Ligando o aviso…" : "Desligando o aviso…";
+  const r = await chamarScript({ acao: on ? "registrar" : "desligar", token: await nuvem.tokenConta().catch(() => "") }, true);
+  if (on && !String(r).startsWith("ok")) {
+    e.target.checked = false; $("nvAvisoBox").hidden = true;
+    st.textContent = r === "sem-script" ? "O envio dos avisos ainda não está configurado no app." : "Não consegui ligar o aviso (" + r + "). Confira a internet e tente de novo.";
+    return;
+  }
+  st.textContent = on ? `Aviso ligado. Os e-mails vão para ${user.email}.` : "Aviso desligado.";
+  A.setCfg({ avisoOn: on }); clearTimeout(timer); publicar();
 });
 
-// manda a notificação: o pedido vai para o script do Google, que repassa ao ntfy
-// (o ntfy.sh não aceita mais avisos mandados direto de páginas da internet).
-async function mandarNtfy(canal, titulo, msg, prio, click) {
+// fala com o script do Google que manda os avisos por e-mail
+async function chamarScript(dados, lerResposta) {
   if (!AVISO_URL) return "sem-script";
-  const q = new URLSearchParams({ canal, message: msg, title: titulo, priority: String(prio || 4) });
-  if (click) q.set("click", click);
-  try { await fetch(AVISO_URL + "?" + q.toString(), { mode: "no-cors", cache: "no-store", credentials: "omit" }); return "enviado"; }
-  catch (e) { return "sem-rede"; }
+  const corpo = new URLSearchParams(dados);
+  try {
+    if (!lerResposta) { await fetch(AVISO_URL, { method: "POST", body: corpo, mode: "no-cors", credentials: "omit" }); return "enviado"; }
+    const r = await fetch(AVISO_URL, { method: "POST", body: corpo, credentials: "omit" });
+    return (await r.text()).trim();
+  } catch (e) { return "sem internet"; }
 }
+const mandarAviso = (uid, titulo, msg, click, ler) => chamarScript({ uid, title: titulo, message: msg, click: click || "" }, ler);
+
 
 // ---------- pedidos das clientes ----------
 function enderecoMsg() {

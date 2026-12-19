@@ -27,7 +27,7 @@ Depois disso, abra o app, vá em **Ajustes → Agenda online**, toque em **Criar
 
 - Os **cancelamentos** pedidos pela cliente no link pessoal (só o número do pedido e um código secreto). O app da dona confere o código antes de liberar o horário.
 - A **lista de espera** (nome, WhatsApp, dia e serviço). Só a dona da conta consegue ler; os dias que já passaram saem sozinhos.
-- O **aviso de novo pedido** (opcional): quando uma cliente pede horário, a página manda uma notificação pelo ntfy.sh para o canal da dona, só com serviço, dia e hora (sem o nome da cliente).
+- O **aviso de novo pedido** (opcional): quando uma cliente pede, cancela ou remarca, a página avisa um script do Google (pasta `apps-script`), que manda um e-mail para a dona do salão. Vai só serviço, dia e hora, sem o nome da cliente. A dona liga o aviso pelo app, e o script confere a conta dela no Firebase antes de guardar o e-mail.
 - A **cópia na nuvem**: uma cópia completa da agenda (clientes, pagamentos, pacotes, despesas), guardada sozinha a cada mudança. Só a dona da conta consegue ler. Serve para trocar de celular ou recuperar tudo se perder o aparelho.
 
 Um aparelho nunca apaga uma cópia da nuvem que ele não conhece: num celular novo, o app pergunta se é para restaurar a cópia ou manter o que está no aparelho.

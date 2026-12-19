@@ -33,6 +33,7 @@ async function criarFirebase() {
   const db = F.initializeFirestore(app, { localCache: F.persistentLocalCache() });
   return {
     aoMudarUsuario: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: u.email } : null)),
+    tokenConta: () => (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve("")),
     entrar: (email, senha) => A.signInWithEmailAndPassword(auth, email, senha),
     criarConta: (email, senha) => A.createUserWithEmailAndPassword(auth, email, senha),
     recuperarSenha: email => A.sendPasswordResetEmail(auth, email),
@@ -106,6 +107,7 @@ function criarSimulacao() {
   const atual = () => { const d = db(), e = d.sessao; return e && d.contas[e] ? { uid: d.contas[e].uid, email: e } : null; };
   return {
     aoMudarUsuario: cb => { usuarioCb = cb; setTimeout(() => cb(atual()), 0); },
+    tokenConta: () => Promise.resolve(atual() ? "TESTE-" + atual().uid : ""),
     entrar: (email, senha) => { const d = db(), c = d.contas[email];
       if (!c || c.senha !== senha) return erro("auth/invalid-credential");
       d.sessao = email; gravar(d); usuarioCb && usuarioCb(atual()); return Promise.resolve(); },

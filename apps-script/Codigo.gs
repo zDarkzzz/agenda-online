@@ -1,50 +1,60 @@
-// Agenda Online – repassa os avisos de novo pedido para o ntfy.sh.
-// O ntfy.sh não aceita mais avisos mandados direto de páginas da internet,
-// então a página da cliente manda para este script e ele repassa ao ntfy.
+// Agenda Online – avisos de novo pedido por e-mail.
+// A página da cliente avisa este script, e ele manda um e-mail para a dona do salão.
+// Cada dona cadastra o próprio e-mail pelo app (o script confere a conta dela no Firebase).
 
-function doGet(e) { return repassar((e && e.parameter) || {}); }
-function doPost(e) { return repassar((e && e.parameter) || {}); }
+var FIREBASE_API_KEY = "AIzaSyAXW7ILkLKfpmuykaPPYnEOcyBOnZS4BdQ";
 
-function repassar(p) {
-  var canal = String(p.canal || "");
-  // só aceita canais criados pelo app (agenda-xxxxxxxx), para ninguém usar o script para outra coisa
-  if (!/^agenda-[a-z0-9]{8,40}$/.test(canal)) return resposta("canal inválido");
+function doGet(e) { return tratar((e && e.parameter) || {}); }
+function doPost(e) { return tratar((e && e.parameter) || {}); }
 
-  // limite: no máximo 30 avisos por canal a cada 10 minutos
+function tratar(p) {
+  if (p.acao === "registrar") return registrar(p.token, true);
+  if (p.acao === "desligar") return registrar(p.token, false);
+  return avisar(p);
+}
+
+// confere a conta pelo token do Firebase e guarda (ou apaga) o e-mail da dona
+function registrar(token, ligar) {
+  var conta = contaDoToken(token);
+  if (!conta) return resposta("conta inválida");
+  var props = PropertiesService.getScriptProperties();
+  if (ligar) { props.setProperty("u_" + conta.uid, conta.email); return resposta("ok " + conta.email); }
+  props.deleteProperty("u_" + conta.uid);
+  return resposta("desligado");
+}
+
+function contaDoToken(token) {
+  if (!token) return null;
+  var r = UrlFetchApp.fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FIREBASE_API_KEY, {
+    method: "post", contentType: "application/json", payload: JSON.stringify({ idToken: String(token) }), muteHttpExceptions: true
+  });
+  if (r.getResponseCode() !== 200) return null;
+  var u = (JSON.parse(r.getContentText()).users || [])[0];
+  return u && u.localId && u.email ? { uid: u.localId, email: u.email } : null;
+}
+
+// manda o e-mail do aviso para a dona do salão (uid)
+function avisar(p) {
+  var uid = String(p.uid || "");
+  if (!/^[A-Za-z0-9]{10,64}$/.test(uid)) return resposta("salão inválido");
+  var email = PropertiesService.getScriptProperties().getProperty("u_" + uid);
+  if (!email) return resposta("salão sem aviso");
+
+  // limite: no máximo 30 avisos por salão a cada 10 minutos
   var cache = CacheService.getScriptCache();
-  var chave = "n_" + canal;
+  var chave = "n_" + uid;
   var n = Number(cache.get(chave) || 0);
   if (n >= 30) return resposta("muitos avisos");
   cache.put(chave, String(n + 1), 600);
 
-  var aviso = {
-    topic: canal,
-    title: String(p.title || "Agenda").slice(0, 80),
-    message: String(p.message || "Novo aviso da agenda").slice(0, 400),
-    tags: ["nail_care"],
-    priority: Math.min(5, Math.max(1, Number(p.priority) || 4))
-  };
+  var titulo = String(p.title || "Agenda").slice(0, 80);
+  var texto = String(p.message || "Novo aviso da agenda").slice(0, 400);
   var click = String(p.click || "");
-  if (/^https:\/\/[^\s]{1,300}$/.test(click)) aviso.click = click;
-
-  // a chave da conta do ntfy fica guardada em Configurações do projeto → Propriedades do script (NTFY_TOKEN)
-  var token = PropertiesService.getScriptProperties().getProperty("NTFY_TOKEN");
-  var opcoes = {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify(aviso),
-    muteHttpExceptions: true
-  };
-  if (token) opcoes.headers = { Authorization: "Bearer " + token.trim() };
-  var r = UrlFetchApp.fetch("https://ntfy.sh/", opcoes);
-  return resposta(r.getResponseCode() === 200 ? "ok" : "ntfy respondeu " + r.getResponseCode());
+  if (/^https:\/\/[^\s]{1,300}$/.test(click)) texto += "\n\nAbrir a agenda: " + click;
+  MailApp.sendEmail({ to: email, subject: titulo, body: texto, name: "Agenda Online" });
+  return resposta("ok");
 }
 
 function resposta(t) {
   return ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.TEXT);
-}
-
-// Para testar dentro do editor: troque o canal abaixo pelo seu e toque em Executar.
-function testar() {
-  Logger.log(repassar({ canal: "agenda-myv6jykv8z8d", title: "Teste da agenda", message: "Teste pelo Apps Script" }).getContent());
 }

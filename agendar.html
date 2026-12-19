@@ -88,21 +88,13 @@ const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), x =>
   guardarMeus(l); })();
 
 const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); return t ? `https://wa.me/${t.length >= 12 ? t : "55" + t}?text=${encodeURIComponent(msg)}` : ""; };
-// notificação no celular da dona (app ntfy). Sem o nome da cliente, só serviço, dia e hora.
-function avisarDona(msg, titulo = "Novo pedido de agendamento", fim = ". Abra o app para aceitar ou recusar.", prio = 4) {
-  const t = P && P.aviso; if (!t || !/^[-_A-Za-z0-9]{8,64}$/.test(t)) return;
+// aviso por e-mail para a dona (pelo script do Google). Sem o nome da cliente, só serviço, dia e hora.
+function avisarDona(msg, titulo = "Novo pedido de agendamento", fim = ". Abra o app para aceitar ou recusar.") {
+  if (!P || !P.aviso || !AVISO_URL) return;
   const app = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "") + "index.html";
-  mandarNtfy(t, titulo, msg + fim, prio, app);
+  try { fetch(AVISO_URL, { method: "POST", body: new URLSearchParams({ uid, title: titulo, message: msg + fim, click: app }), mode: "no-cors", credentials: "omit", keepalive: true }).catch(() => {}); } catch (e) {}
 }
-// manda a notificação: o pedido vai para o script do Google, que repassa ao ntfy
-// (o ntfy.sh não aceita mais avisos mandados direto de páginas da internet).
-async function mandarNtfy(canal, titulo, msg, prio, click) {
-  if (!AVISO_URL) return "sem-script";
-  const q = new URLSearchParams({ canal, message: msg, title: titulo, priority: String(prio || 4) });
-  if (click) q.set("click", click);
-  try { await fetch(AVISO_URL + "?" + q.toString(), { mode: "no-cors", cache: "no-store", credentials: "omit" }); return "enviado"; }
-  catch (e) { return "sem-rede"; }
-}
+
 const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
 
 function aviso(titulo, texto) {
@@ -230,7 +222,7 @@ document.addEventListener("click", async e => {
     try {
       await nuvem.criarCanc(uid, { p: x.id, cod: x.cod, tipo: "cancelar" });
       guardarMeus(meus().map(z => (z.id === x.id ? { ...z, canc: 1 } : z)));
-      avisarDona(`${x.svNome ? x.svNome + " · " : ""}${nomeDia(x.d)} às ${x.h}`, "Horário cancelado pela cliente", ". O horário já pode ser liberado no app.", 4);
+      avisarDona(`${x.svNome ? x.svNome + " · " : ""}${nomeDia(x.d)} às ${x.h}`, "Horário cancelado pela cliente", ". O horário já pode ser liberado no app.");
       const w = zap(P.whats, `Olá! Cancelei pelo link o meu horário de ${nomeDia(x.d)} às ${x.h}.`);
       $("sub").textContent = "Horário cancelado";
       $("tela").innerHTML = `<div class="passo ok"><div class="sinal">✓</div><h2>Horário cancelado</h2><p>${nomeDia(x.d)} às ${x.h}</p>
@@ -248,7 +240,7 @@ document.addEventListener("click", async e => {
       const e = { nome, tel, d: dia, sv: sv.id, svNome: sv.nome }; if (obs) e.obs = obs;
       await nuvem.criarEspera(uid, e);
       localStorage.setItem("ag-nome", nome); localStorage.setItem("ag-tel", tel);
-      avisarDona(`${sv.nome} · ${nomeDia(dia)}`, "Cliente na lista de espera", ". Se abrir uma vaga, chame pelo app.", 3);
+      avisarDona(`${sv.nome} · ${nomeDia(dia)}`, "Cliente na lista de espera", ". Se abrir uma vaga, chame pelo app.");
       $("sub").textContent = "Você está na lista de espera";
       $("tela").innerHTML = `<div class="passo ok"><div class="sinal">⏳</div><h2>Você está na lista de espera</h2>
         <p>${esc(sv.nome)}<br><b>${nomeDia(dia)}</b></p>
