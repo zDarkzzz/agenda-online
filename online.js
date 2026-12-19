@@ -195,16 +195,14 @@ document.addEventListener("change", e => {
   A.setCfg({ avisoOn: on, aviso: canal }); $("nvCanal").value = canal; $("nvAvisoBox").hidden = !on; clearTimeout(timer); publicar();
 });
 
-// manda a notificação pelo ntfy: POST no canal, com o texto no corpo e o resto na URL (sem cabeçalhos extras).
-// Se o navegador recusar a resposta, tenta de novo sem ler a resposta (o aviso chega do mesmo jeito).
+// manda a notificação pelo ntfy do mesmo jeito que abrir o link no navegador: endereço /publish com tudo na URL.
 async function mandarNtfy(canal, titulo, msg, prio, click) {
-  const q = new URLSearchParams({ title: titulo, tags: "nail_care", priority: String(prio || 4) });
+  const q = new URLSearchParams({ message: msg, title: titulo, tags: "nail_care", priority: String(prio || 4) });
   if (click) q.set("click", click);
-  const url = "https://ntfy.sh/" + encodeURIComponent(canal) + "?" + q.toString();
-  try { const r = await fetch(url, { method: "POST", body: msg }); return r.ok ? "ok" : "erro"; }
+  const url = "https://ntfy.sh/" + encodeURIComponent(canal) + "/publish?" + q.toString();
+  try { await fetch(url, { mode: "no-cors", cache: "no-store", credentials: "omit" }); return "enviado"; }
   catch (e) {
-    try { await fetch(url, { method: "POST", body: msg, mode: "no-cors" }); return "enviado"; }
-    catch (e2) { return "sem-rede"; }
+    try { const i = new Image(); i.src = url; return "enviado"; } catch (e2) { return "sem-rede"; }
   }
 }
 
