@@ -92,10 +92,19 @@ const zap = (tel, msg) => { const t = String(tel || "").replace(/\D/g, ""); retu
 function avisarDona(msg, titulo = "Novo pedido de agendamento", fim = ". Abra o app para aceitar ou recusar.", prio = 4) {
   const t = P && P.aviso; if (!t || !/^[-_A-Za-z0-9]{8,64}$/.test(t)) return;
   const app = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "") + "index.html";
-  try {
-    fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({
-      topic: t, title: titulo, message: msg + fim, tags: ["nail_care"], priority: prio, click: app }) }).catch(() => {});
-  } catch (e) {}
+  mandarNtfy(t, titulo, msg + fim, prio, app);
+}
+// manda a notificação pelo ntfy: POST no canal, com o texto no corpo e o resto na URL (sem cabeçalhos extras).
+// Se o navegador recusar a resposta, tenta de novo sem ler a resposta (o aviso chega do mesmo jeito).
+async function mandarNtfy(canal, titulo, msg, prio, click) {
+  const q = new URLSearchParams({ title: titulo, tags: "nail_care", priority: String(prio || 4) });
+  if (click) q.set("click", click);
+  const url = "https://ntfy.sh/" + encodeURIComponent(canal) + "?" + q.toString();
+  try { const r = await fetch(url, { method: "POST", body: msg }); return r.ok ? "ok" : "erro"; }
+  catch (e) {
+    try { await fetch(url, { method: "POST", body: msg, mode: "no-cors" }); return "enviado"; }
+    catch (e2) { return "sem-rede"; }
+  }
 }
 const nomeDia = key => { const d = new Date(key + "T12:00"); return `${SEML[d.getDay()]}, ${key.slice(8, 10)}/${key.slice(5, 7)}`; };
 

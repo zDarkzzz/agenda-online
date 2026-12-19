@@ -178,12 +178,10 @@ document.addEventListener("click", async e => {
     try { await navigator.clipboard.writeText(i.value); b.textContent = "Copiado ✓"; } catch (err) { try { document.execCommand("copy"); b.textContent = "Copiado ✓"; } catch (e2) { b.textContent = "Selecione e copie"; } }
   } else if (a === "testeAviso") {
     const st = $("nvAvisoSt"); st.textContent = "Mandando…";
-    try {
-      const r = await fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({ topic: A.cfg().aviso, title: "Teste da agenda",
-        message: "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", tags: ["nail_care"], priority: 4,
-        click: location.href.split(/[?#]/)[0] }) });
-      st.textContent = r.ok ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy." : "Não consegui mandar o aviso agora. Tente de novo.";
-    } catch (e) { st.textContent = "Não consegui mandar o aviso. Confira a internet."; }
+    const r = await mandarNtfy(A.cfg().aviso, "Teste da agenda", "Tudo certo! Quando uma cliente pedir horário, o aviso chega assim.", 4, location.href.split(/[?#]/)[0]);
+    st.textContent = r === "ok" || r === "enviado" ? "Aviso mandado. Se não chegou em alguns segundos, confira o nome do canal no ntfy."
+      : r === "erro" ? "O ntfy recusou o aviso agora. Espere um minuto e tente de novo."
+      : "Não consegui falar com o ntfy. Confira a internet ou se algum bloqueador de anúncios está ligado.";
   } else if (a === "sair") {
     if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Toque de novo para sair"; return; }
     await nuvem.sair();
@@ -196,6 +194,19 @@ document.addEventListener("change", e => {
   const canal = c.aviso || ("agenda-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""));
   A.setCfg({ avisoOn: on, aviso: canal }); $("nvCanal").value = canal; $("nvAvisoBox").hidden = !on; clearTimeout(timer); publicar();
 });
+
+// manda a notificação pelo ntfy: POST no canal, com o texto no corpo e o resto na URL (sem cabeçalhos extras).
+// Se o navegador recusar a resposta, tenta de novo sem ler a resposta (o aviso chega do mesmo jeito).
+async function mandarNtfy(canal, titulo, msg, prio, click) {
+  const q = new URLSearchParams({ title: titulo, tags: "nail_care", priority: String(prio || 4) });
+  if (click) q.set("click", click);
+  const url = "https://ntfy.sh/" + encodeURIComponent(canal) + "?" + q.toString();
+  try { const r = await fetch(url, { method: "POST", body: msg }); return r.ok ? "ok" : "erro"; }
+  catch (e) {
+    try { await fetch(url, { method: "POST", body: msg, mode: "no-cors" }); return "enviado"; }
+    catch (e2) { return "sem-rede"; }
+  }
+}
 
 // ---------- pedidos das clientes ----------
 function enderecoMsg() {
