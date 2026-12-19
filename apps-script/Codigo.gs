@@ -27,12 +27,16 @@ function repassar(p) {
   var click = String(p.click || "");
   if (/^https:\/\/[^\s]{1,300}$/.test(click)) aviso.click = click;
 
-  var r = UrlFetchApp.fetch("https://ntfy.sh/", {
+  // a chave da conta do ntfy fica guardada em Configurações do projeto → Propriedades do script (NTFY_TOKEN)
+  var token = PropertiesService.getScriptProperties().getProperty("NTFY_TOKEN");
+  var opcoes = {
     method: "post",
     contentType: "application/json",
     payload: JSON.stringify(aviso),
     muteHttpExceptions: true
-  });
+  };
+  if (token) opcoes.headers = { Authorization: "Bearer " + token.trim() };
+  var r = UrlFetchApp.fetch("https://ntfy.sh/", opcoes);
   return resposta(r.getResponseCode() === 200 ? "ok" : "ntfy respondeu " + r.getResponseCode());
 }
 

@@ -1250,7 +1250,7 @@ desenhar();
 // Funcionar sem internet (app instalado)
 if("serviceWorker" in navigator){addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 // versão nova: quando o app volta para a tela (ou a cada 10 min), confere e recarrega sozinho se nada estiver aberto
-const VERSAO="18";
+const VERSAO="19";
 async function confereVersao(){if(location.protocol==="file:")return;
   try{const r=await fetch("versao.txt?"+Date.now(),{cache:"no-store"});if(!r.ok)return;const v=(await r.text()).trim();
     if(v&&v!==VERSAO&&!fundo.classList.contains("on")&&!document.activeElement?.matches("input,textarea,select"))location.reload()}catch(e){}}

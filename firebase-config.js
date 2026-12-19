@@ -12,4 +12,4 @@ export default {
 
 // Endereço do script do Google (Apps Script) que repassa os avisos para o ntfy.
 // O ntfy.sh não aceita mais avisos mandados direto das páginas, então eles passam por esse script.
-export const AVISO_URL = "";
+export const AVISO_URL = "https://script.google.com/macros/s/AKfycbw5lPNbpcvAokvL5yLPgzJPU63yV1BK2nbYmapUGxU1cX4sZ3_Hy_a3sMKdVQsM7dDVhQ/exec";
