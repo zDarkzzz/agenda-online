@@ -2,10 +2,10 @@
 // Esses valores não são senha: eles só dizem ao app qual projeto do Firebase usar.
 // A proteção dos dados fica nas regras de segurança (arquivo firestore.rules).
 export default {
-  apiKey: "AIzaSyBdCEFcn1XzPlYDEm53Ttx2nYMIQFhcZrg",
-  authDomain: "agenda-online-23a6b.firebaseapp.com",
-  projectId: "agenda-online-23a6b",
-  storageBucket: "agenda-online-23a6b.firebasestorage.app",
-  messagingSenderId: "711439759590",
-  appId: "1:711439759590:web:b715ea74dfcc734a7e6327"
+  apiKey: "AIzaSyAXW7ILkLKfpmuykaPPYnEOcyBOnZS4BdQ",
+  authDomain: "agenda-online-manicure-284a6.firebaseapp.com",
+  projectId: "agenda-online-manicure-284a6",
+  storageBucket: "agenda-online-manicure-284a6.firebasestorage.app",
+  messagingSenderId: "669784248962",
+  appId: "1:669784248962:web:c3cd2a40712b76a2bd9a9b"
 };
